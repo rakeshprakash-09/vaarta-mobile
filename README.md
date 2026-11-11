@@ -124,9 +124,24 @@ Save → pick a language (default: auto-detect). The key stays in `SharedPrefere
 
 ## Screenshots
 
-`fastlane/metadata/android/en-US/images/phoneScreenshots/` holds the F-Droid metadata set. **It is
-stale:** the shots still show the old Today / Yesterday list, from before group sections existed.
-Refresh with `tools/shots.sh` on a device before publishing.
+<table>
+<tr>
+<td><img src="docs/screenshots/home.png" width="250" alt="Home: recordings grouped by group, Uncategorized last"></td>
+<td><img src="docs/screenshots/home-collapsed.png" width="250" alt="Finance collapsed to its header row"></td>
+<td><img src="docs/screenshots/detail.png" width="250" alt="A meeting: summary and transcript"></td>
+</tr>
+<tr>
+<td align="center"><sub>Home, grouped</sub></td>
+<td align="center"><sub>Finance collapsed</sub></td>
+<td align="center"><sub>A meeting</sub></td>
+</tr>
+</table>
+
+Left: one section per group, with a recording that has no group under **Uncategorized**. Middle: the
+same list with Finance collapsed to its header — the count stays, the rows go. Right: a meeting page.
+
+Captured from the current build on an API 34 emulator, seeded with `tools/fixtures/` — the real UI,
+not a mockup. Regenerate with `tools/emu-check.sh` after any screen change.
 
 ## Known limits
 
@@ -178,7 +193,8 @@ Not verified yet — this is the list that has to close before "testing is compl
    sideload-only (see the note in `app/build.gradle.kts`). Generate a real keystore, keep it out of
    the repo, and document it — otherwise every future build must stay debug-signed to update in
    place.
-3. **Refresh the screenshots** (see [Screenshots](#screenshots)).
+3. **Keep the screenshots current.** `docs/screenshots/` was captured on build 3.5; re-run
+   `tools/emu-check.sh` and re-copy after any screen change (see [Screenshots](#screenshots)).
 4. **Re-scan the history for secrets.** Nothing sensitive is in the tree today; the only key-shaped
    string is the throwaway `probe-key` in `tools/fixtures/prefs.xml`. Re-check before flipping.
 5. **Add CI.** No workflow exists yet. One job: `assembleDebug` plus `testDebugUnitTest`.
