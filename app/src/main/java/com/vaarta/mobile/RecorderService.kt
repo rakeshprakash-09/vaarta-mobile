@@ -1,0 +1,305 @@
+package com.vaarta.mobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Foreground mic recorder. 16 kHz mono PCM streams straight to Gemini live STT in 100 ms
+ * blocks, so the transcript lands on screen while people talk. State lives in companion
+ * flows so the Activity just collects them.
+ */
+class RecorderService : Service() {
+
+    companion object {
+        private const val ACTION_START = "start"
+        private const val ACTION_STOP = "stop"
+        private const val RATE = 16_000
+        /** The live socket hard-stops at 10 minutes; reopen before that. */
+        private const val SESSION_MS = 9 * 60 * 1000L
+        /** Give the server a beat to emit the last finals after audioStreamEnd. */
+        private const val FLUSH_MS = 1_200L
+
+        val recording = MutableStateFlow(false)
+        val liveText = MutableStateFlow("")     // committed finals
+        val interim = MutableStateFlow("")      // the speaker's current sentence, still changing
+        val level = MutableStateFlow(0f)
+        val elapsedSec = MutableStateFlow(0)
+        val status = MutableStateFlow("")
+        val stalled = MutableStateFlow(false)   // socket is down or rejected: nothing is being transcribed
+
+        fun start(c: Context) =
+            c.startForegroundService(Intent(c, RecorderService::class.java).setAction(ACTION_START))
+
+        fun stop(c: Context) =
+            c.startService(Intent(c, RecorderService::class.java).setAction(ACTION_STOP))
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+    @Volatile private var running = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> if (job == null) begin()
+            ACTION_STOP -> running = false
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun begin() {
+        running = true
+        recording.value = true
+        liveText.value = ""
+        interim.value = ""
+        elapsedSec.value = 0
+        status.value = "Recording…"
+        stalled.value = false
+        sweepSpool()
+        val n = notification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(1, n)
+        }
+        job = scope.launch { recordLoop() }
+    }
+
+    private suspend fun recordLoop() = coroutineScope {
+        val key = Store.apiKey(this@RecorderService)
+        val lang = Store.lang(this@RecorderService)
+        val blocks = Channel<ByteArray>(Channel.UNLIMITED)   // one item per 100 ms of captured audio
+        val text = StringBuffer()                            // the socket thread appends, the UI reads the flow
+        val lock = Any()                                     // commit() runs on the socket thread and on ours
+        val meeting = newMeeting(lang)
+        // Audio always lands on disk first; the socket is just a consumer of it.
+        val spool = runCatching { Spool(spoolFile(meeting.id)) }.getOrNull()
+        if (spool == null) status.value = "No room to back up audio — gaps will be lost"
+        var failures = 0
+        var session: Gemini.Live? = null
+
+        /** The only door text enters the transcript by: a server final, or an interim rescued at a seam. */
+        fun commit(raw: String) {
+            val t = raw.trim()
+            synchronized(lock) {
+                interim.value = ""
+                if (t.isEmpty() || text.toString().endsWith(t)) return   // a late final for text already rescued
+                if (text.isNotEmpty()) text.append("\n\n")
+                text.append(t)
+                liveText.value = text.toString()
+                // crash-safe: every final hits disk, so a kill mid-meeting keeps the transcript
+                Store.save(this@RecorderService, meeting.copy(transcript = text.toString(), durationSec = elapsedSec.value))
+            }
+        }
+
+        /** Ask the server to finalise the sentence in flight, then keep whatever it did not send. */
+        suspend fun hangUp() {
+            val s = session ?: return
+            runCatching { s.finishStream() }
+            delay(FLUSH_MS)
+            runCatching { s.close() }
+            session = null
+            if (interim.value.isNotBlank()) commit(interim.value)
+        }
+
+        suspend fun open(): Gemini.Live? = try {
+            Gemini.Live(
+                key = key,
+                lang = lang,
+                onInterim = { interim.value = it },
+                onFinal = { t -> commit(t) },
+            ).also { it.open(); it.awaitReady() }
+        } catch (e: Exception) {
+            failures++
+            val why = e.message.orEmpty()
+            val net = listOf("timeout", "timed out", "connect", "host", "network", "offline")
+                .any { why.contains(it, ignoreCase = true) }
+            status.value = if (net) "No connection — retrying" else "STT error: ${why.take(80)}"
+            android.util.Log.w("Vaarta", "live STT failed (${failures}x): ${e.message}")
+            delay(if (failures > 2) 3_000 else 700)
+            null
+        }
+
+        val sender = launch {
+            var openedAt = 0L
+            var sent = 0L            // spool bytes a socket has accepted — the only replay offset
+            try {
+                for (signal in blocks) {
+                    if (key.isBlank()) continue
+                    // At the session limit, warned off by goAway, or dead: hang up politely, keep the sentence.
+                    val done = session?.let { it.goAway || it.closed.isCompleted } ?: false
+                    if (session != null && (done || SystemClock.elapsedRealtime() - openedAt > SESSION_MS)) hangUp()
+                    if (session == null) {
+                        session = open()
+                        openedAt = SystemClock.elapsedRealtime()
+                    }
+                    val live = session
+                    if (live == null) { stalled.value = true; continue }
+                    // Live audio and catch-up take the same path, so no byte is ever counted twice.
+                    if (spool != null) {
+                        sent = spool.drain(sent, live::send)
+                        if (spool.written > sent) { runCatching { live.close() }; session = null }   // send failed
+                    } else if (!live.send(signal)) {
+                        runCatching { live.close() }; session = null
+                    }
+                    stalled.value = session == null
+                    status.value = if (running) "Transcribing…" else "Finishing…"
+                }
+            } finally {
+                // A socket died with audio still on disk: open one more, so the tail is transcribed, not lost.
+                if (session == null && spool != null && sent < spool.written) session = open()
+                session?.let { s -> if (spool != null) sent = spool.drain(sent, s::send) }
+                hangUp()
+                spool?.close()
+            }
+        }
+
+        val rec = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            max(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE * 2),
+        )
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            status.value = "Microphone unavailable (busy?)"
+            blocks.close(); sender.join()
+            finish(meeting, text.toString(), 0, key)
+            return@coroutineScope
+        }
+
+        rec.startRecording()
+        val block = ByteArray(AUDIO_BLOCK)         // 100 ms
+        var samples = 0L
+
+        while (running) {
+            val n = rec.read(block, 0, block.size)
+            if (n <= 0) continue
+            samples += n / 2
+            elapsedSec.value = (samples / RATE).toInt()
+            level.value = rms(block, n)
+            val chunk = if (n == block.size) block.copyOf() else block.copyOf(n)
+            if (spool != null) runCatching { spool.write(chunk, chunk.size) }   // disk first, socket second
+            blocks.trySend(chunk)
+        }
+        rec.stop()
+        rec.release()
+        blocks.close()
+        level.value = 0f
+        sender.join()
+        finish(meeting, text.toString(), (samples / RATE).toInt(), key)
+    }
+
+    private fun spoolDir() = File(filesDir, "spool").apply { mkdirs() }
+    private fun spoolFile(id: String) = File(spoolDir(), "$id.pcm")
+
+    /** ponytail: only a failed summary leaves audio behind; sweep keeps that from growing without bound. */
+    private fun sweepSpool() {
+        val cutoff = System.currentTimeMillis() - 48 * 3600_000L
+        spoolDir().listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+    }
+
+    private fun newMeeting(lang: String) = Meeting(
+        id = UUID.randomUUID().toString(),
+        title = "Meeting " + SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date()),
+        createdAt = System.currentTimeMillis(),
+        durationSec = 0,
+        lang = lang,
+        transcript = "",
+        summary = "",
+    )
+
+    private suspend fun finish(base: Meeting, transcript: String, durationSec: Int, key: String) {
+        val spoken = listOf(transcript.trim(), interim.value.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
+        interim.value = ""
+        var m = base.copy(durationSec = durationSec, transcript = spoken)
+        Store.save(this, m)
+        if (m.transcript.isNotBlank() && key.isNotBlank()) {
+            status.value = "Summarizing…"
+            try {
+                m = m.copy(summary = Gemini.summarize(key, m.transcript))
+                Store.save(this, m)
+            } catch (e: Exception) {
+                status.value = "Summary failed: ${e.message?.take(100)}"
+            }
+        }
+        // Transcript complete and summarised: the audio backup has done its job. A blank transcript
+        // means the audio is the only record of the meeting, so it stays.
+        if (m.summary.isNotBlank()) spoolFile(m.id).delete()
+        status.value = if (m.transcript.isBlank()) "No speech detected" else "Saved"
+        recording.value = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun rms(b: ByteArray, n: Int): Float {
+        var sum = 0.0
+        var i = 0
+        while (i + 1 < n) {
+            val s = (b[i].toInt() and 0xff) or (b[i + 1].toInt() shl 8)
+            sum += (s * s).toDouble()
+            i += 2
+        }
+        return if (n < 2) 0f else min(1f, (sqrt(sum / (n / 2)) / 8000f).toFloat())
+    }
+
+    private fun notification(): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel("rec", "Recording", NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, RecorderService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, "rec")
+            .setContentTitle("Vaarta is recording")
+            .setContentText("Transcribing live with Gemini")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .build()
+    }
+
+    override fun onDestroy() {
+        running = false
+        scope.cancel()
+        recording.value = false
+        super.onDestroy()
+    }
+}

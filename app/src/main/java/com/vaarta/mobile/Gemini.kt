@@ -1,0 +1,195 @@
+package com.vaarta.mobile
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+
+/**
+ * Google Gemini: `gemini-3.5-transcribe-live` streams the transcript over a WebSocket,
+ * `gemini-3.8-flash` writes the summary.
+ */
+object Gemini {
+    private const val REST = "https://generativelanguage.googleapis.com/v1beta"
+    private const val WS =
+        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    const val STT_MODEL = "gemini-3.5-transcribe-live"
+    private const val LLM_MODEL = "gemini-3.8-flash"
+
+    /** BCP-47 codes the transcribe models accept. Anything else must fall back to auto-detect. */
+    val SUPPORTED = setOf(
+        "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN",
+        "or-IN", "pa-IN", "te-IN", "as-IN", "sd-Arab-IN", "ne-NP",
+    )
+
+    private fun langCodes(lang: String) = JSONArray().apply { if (lang in SUPPORTED) put(lang) }
+
+    /** One live STT socket. `open()` returns when the server has accepted the setup. */
+    class Live(
+        key: String,
+        lang: String,
+        private val onInterim: (String) -> Unit,
+        private val onFinal: (String) -> Unit,
+    ) {
+        private val ready = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Unit>()
+
+        /**
+         * The server warns `goAway` before it hangs up at the end of a long session. Rotating on the
+         * warning keeps the pending sentence, instead of losing it to a hard close.
+         */
+        @Volatile var goAway = false
+        private val client = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)      // a live stream never "finishes"
+            .pingInterval(20, TimeUnit.SECONDS)         // keeps it alive through silence
+            .build()
+        private lateinit var ws: WebSocket
+        private val url = "$WS?key=$key"
+        private val setup = JSONObject().apply {
+            put("setup", JSONObject().apply {
+                put("model", "models/$STT_MODEL")
+                put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("TEXT")))
+                put("inputAudioTranscription", JSONObject().apply {
+                    put("languageCodes", langCodes(lang))
+                    put("mode", "SMART")                // drops "um", adds punctuation
+                })
+            })
+        }.toString()
+
+        fun open() {
+            ws = client.newWebSocket(Request.Builder().url(url).build(), listener)
+        }
+
+        suspend fun awaitReady() = withTimeout(15_000) { ready.await() }
+
+        fun send(pcm: ByteArray): Boolean = ws.send(JSONObject().apply {
+            put("realtimeInput", JSONObject().apply {
+                put("audio", JSONObject().apply {
+                    put("data", Base64.getEncoder().encodeToString(pcm))
+                    put("mimeType", "audio/pcm;rate=16000")
+                })
+            })
+        }.toString())
+
+        /** Tell the server the audio is done; it emits the last finals before closing. */
+        fun finishStream() {
+            runCatching { ws.send("""{"realtimeInput":{"audioStreamEnd":true}}""") }
+        }
+
+        fun close() {
+            runCatching { ws.close(1000, "done") }
+            client.dispatcher.executorService.shutdown()
+        }
+
+        private val listener = object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(setup)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) = handle(text)
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = handle(bytes.utf8())
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (!ready.isCompleted) ready.completeExceptionally(IOException("live: ${t.message}"))
+                closed.complete(Unit)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                closed.complete(Unit)
+                webSocket.close(1000, null)
+            }
+
+            private fun handle(text: String) {
+                val e = parseLiveEvent(text)
+                if (e.setupDone) { ready.complete(Unit); return }
+                if (e.goAway) goAway = true
+                if (e.interim.isNotEmpty()) onInterim(e.interim)
+                if (e.finalText.isNotEmpty()) onFinal(e.finalText)
+            }
+        }
+    }
+
+    /** Transcript -> short markdown summary. Input capped, output capped. */
+    fun summarize(key: String, transcript: String): String {
+        val body = JSONObject().apply {
+            put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SUMMARY_PROMPT))))
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", transcript.take(60_000))))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.2)
+                put("maxOutputTokens", 4096)    // multi-topic output plus thinking
+            })
+        }.toString().toByteArray()
+
+        val conn = (URL("$REST/models/$LLM_MODEL:generateContent").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            setRequestProperty("x-goog-api-key", key)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Content-Length", body.size.toString())
+            doOutput = true
+            connectTimeout = 20_000
+            readTimeout = 120_000
+        }
+        conn.outputStream.use { it.write(body) }
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            .bufferedReader().use { it.readText() }
+        if (code !in 200..299) throw IOException("LLM $code: ${text.take(200)}")
+
+        val parts = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
+            .getJSONObject("content").optJSONArray("parts") ?: JSONArray()
+        val out = buildString {
+            for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                if (!p.optBoolean("thought", false)) append(p.optString("text"))
+            }
+        }
+        if (out.isBlank()) throw IOException("LLM returned empty content")
+        return out.trim().replace("```markdown", "").replace("```", "").trim()
+    }
+
+    private const val SUMMARY_PROMPT =
+        "You are a meeting assistant. Reply in the same language as the transcript, " +
+            "including the section headings. Output markdown only, no preamble, be terse.\n" +
+            "Sections, in this order:\n" +
+            "## Summary - 3-6 bullets on what was discussed and decided.\n" +
+            "## Next steps - `- [owner] task (deadline)` lines; drop [owner] or (deadline) if not stated.\n" +
+            "## Open points - unresolved questions, disagreements, or items waiting on someone.\n" +
+            "If the discussion covers two or more distinct topics, start each topic with " +
+            "`# <short topic name>` and put the three sections under it. With one topic, do not add a topic line.\n" +
+            "Omit any empty section. Use only facts from the transcript; never invent owners or dates."
+}
+
+/** One server frame, flattened. Empty fields mean the frame carried nothing for the UI. */
+internal data class LiveEvent(
+    val setupDone: Boolean = false,
+    val interim: String = "",
+    val finalText: String = "",
+    val goAway: Boolean = false,
+)
+
+/** The socket protocol is JSON-in, JSON-out; this is the only part worth a test. */
+internal fun parseLiveEvent(text: String): LiveEvent {
+    val j = JSONObject(text)
+    if (j.has("setupComplete")) return LiveEvent(setupDone = true)
+    if (j.has("goAway")) return LiveEvent(goAway = true)
+    val sc = j.optJSONObject("serverContent") ?: return LiveEvent()
+    return LiveEvent(
+        interim = sc.optJSONObject("interimInputTranscription")?.optString("text").orEmpty(),
+        finalText = sc.optJSONObject("inputTranscription")?.optString("text").orEmpty(),
+    )
+}

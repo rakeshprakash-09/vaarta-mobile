@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="api_key">probe-key</string>
+    <string name="lang">hi-IN</string>
+    <string name="groups">["Finance","Hiring"]</string>
+</map>
