@@ -7,12 +7,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -205,6 +208,7 @@ class RecorderService : Service() {
             val n = rec.read(block, 0, block.size)
             if (n <= 0) continue
             samples += n / 2
+            if ((samples - n / 2) / (RATE * 3600L) < samples / (RATE * 3600L)) buzz()   // each full hour
             elapsedSec.value = (samples / RATE).toInt()
             level.value = rms(block, n)
             val chunk = if (n == block.size) block.copyOf() else block.copyOf(n)
@@ -268,6 +272,16 @@ class RecorderService : Service() {
         recording.value = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    /** Alarm usage: a meeting phone is often on silent, and notification vibration would be muted. */
+    @Suppress("DEPRECATION")
+    private fun buzz() {
+        val v = getSystemService(Vibrator::class.java) ?: return
+        v.vibrate(
+            VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE),
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
+        )
     }
 
     private fun rms(b: ByteArray, n: Int): Float {
