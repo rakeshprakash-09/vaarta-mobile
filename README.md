@@ -14,6 +14,9 @@ leads with native script (हिन्दी, বাংলা, ಕನ್ನಡ, 
 ## How it works
 
 - Records 16 kHz mono PCM with `AudioRecord` in a foreground service, so it survives screen-off.
+- **A recording stops by itself at 60 min** (`RecorderService.MAX_SEC`). It then follows the normal
+  stop path: final flush, save, summary. The record screen says so, and for the last 10 min it shows a flashing banner with a mm:ss countdown. The phone also buzzes at 10, 5 and 1 min left (1, 2, 3 pulses); a Settings switch turns that off. This is a v1 cap, see
+  [Known limits](#known-limits).
 - Streams the audio to Gemini live STT in 100 ms blocks over a WebSocket
   (`gemini-3.5-transcribe-live`). The transcript grows on screen while people talk.
 - Every block also lands in `files/spool/<id>.pcm` first (`Spool.kt`), and the socket is a consumer
@@ -81,6 +84,10 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew testDebugUnitTest
 ```
 
+**Debug builds use a short cap.** `RecorderService.MAX_SEC` is 90 s and the banner/buzz fire at 60,
+30 and 10 s left, so you can test the whole limit path in two minutes. Release builds use 60 min and
+10 / 5 / 1 min (`BuildConfig.DEBUG` picks the values). Never hand a debug APK to a real user.
+
 Four suites, 12 tests, all on the JVM: `SpoolTest` (spool write/read and the drain offset),
 `DrainTest` (replay from offset, no block skipped), `LiveEventTest` (server event parsing, socket
 rotation), `GroupSectionsTest` (group sections: order, unknown group values, Uncategorized last).
@@ -145,6 +152,14 @@ not a mockup. Regenerate with `tools/emu-check.sh` after any screen change.
 
 ## Known limits
 
+- **60 min hard cap per recording (v1).** Why: the summary call sends only the first 60,000
+  characters of transcript (`Gemini.summarize`), about an hour of speech. Longer meetings would be
+  saved in full but summarised without their end. Also, if the network is down when you stop, the
+  app replays all queued audio before it finishes, so a long outage plus a long meeting can leave
+  "Finishing…" on screen for a long time. Planned for v2: chunked summaries and a faster stop when
+  offline. Not built yet.
+- No `WakeLock` is held. An aggressive OEM battery manager may kill a long recording; the transcript
+  up to the last final is kept, the audio backup is not.
 - **STT is cloud (Gemini) by decision.** On-device STT/LLM was researched and rejected: Moonshine v2
   / Gemma 3 1B would run on 6 GB phones at ~850 MB of models, but cloud gives more languages and
   better Hinglish for far less work. Do not re-open without a cost or privacy reason.

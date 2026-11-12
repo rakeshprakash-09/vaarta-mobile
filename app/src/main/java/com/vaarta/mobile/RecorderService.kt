@@ -47,6 +47,10 @@ class RecorderService : Service() {
         private const val SESSION_MS = 9 * 60 * 1000L
         /** Give the server a beat to emit the last finals after audioStreamEnd. */
         private const val FLUSH_MS = 1_200L
+        /** Hard cap for v1: the summary reads only the first 60k chars of transcript (~1 h). Revisit in v2. */
+        val MAX_SEC = if (BuildConfig.DEBUG) 90 else 60 * 60   // debug builds: 90 s, so the whole path is testable in minutes
+        /** Seconds left when the banner shows and the phone buzzes (buzz only if the setting is on). */
+        val BUZZ_LEFT_SEC = if (BuildConfig.DEBUG) listOf(60, 30, 10) else listOf(600, 300, 60)
 
         val recording = MutableStateFlow(false)
         val liveText = MutableStateFlow("")     // committed finals
@@ -199,6 +203,8 @@ class RecorderService : Service() {
         }
 
         rec.startRecording()
+        val buzzOn = Store.buzz(this@RecorderService)
+        val buzzAt = ArrayDeque(BUZZ_LEFT_SEC)     // seconds left at each buzz; a fired one is removed
         val block = ByteArray(AUDIO_BLOCK)         // 100 ms
         var samples = 0L
 
@@ -211,6 +217,9 @@ class RecorderService : Service() {
             val chunk = if (n == block.size) block.copyOf() else block.copyOf(n)
             if (spool != null) runCatching { spool.write(chunk, chunk.size) }   // disk first, socket second
             blocks.trySend(chunk)
+            val left = MAX_SEC - (samples / RATE).toInt()
+            if (buzzAt.isNotEmpty() && left <= buzzAt.first()) { buzzAt.removeFirst(); if (buzzOn) buzz(buzzAt.size) }
+            if (left <= 0) running = false   // cap hit: fall through to the normal stop path
         }
         rec.stop()
         rec.release()
@@ -218,6 +227,16 @@ class RecorderService : Service() {
         level.value = 0f
         sender.join()
         finish(meeting, text.toString(), (samples / RATE).toInt(), key)
+    }
+
+    /** Pulses scale with urgency: 10 min = 1, 5 min = 2, 1 min = 3. [remaining] is how many buzzes are still queued. */
+    private fun buzz(remaining: Int) {
+        val pulses = BUZZ_LEFT_SEC.size - remaining
+        val pattern = LongArray(pulses * 2) { if (it % 2 == 0) 0L else 400L }.also { for (i in 2 until it.size step 2) it[i] = 250L }
+        runCatching {
+            getSystemService(android.os.Vibrator::class.java)
+                .vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
+        }
     }
 
     private fun spoolDir() = File(filesDir, "spool").apply { mkdirs() }

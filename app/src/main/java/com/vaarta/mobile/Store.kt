@@ -66,6 +66,10 @@ object Store {
     fun lang(c: Context) = prefs(c).getString("lang", "unknown").orEmpty()
     fun setLang(c: Context, l: String) = prefs(c).edit().putString("lang", l).apply()
 
+    /** Buzz when the 60 min recording cap is near. On by default. */
+    fun buzz(c: Context) = prefs(c).getBoolean("buzz", true)
+    fun setBuzz(c: Context, on: Boolean) = prefs(c).edit().putBoolean("buzz", on).apply()
+
     /* ── groups ──
      * A group is a name on a meeting. The list is kept separate so a group can exist before it has
      * recordings, and so renaming one does not have to walk every file from the UI. */
