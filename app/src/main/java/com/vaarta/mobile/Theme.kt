@@ -120,7 +120,11 @@ fun VaartaTheme(content: @Composable () -> Unit) {
                 if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         }
     }
-    val ctx = remember(base, cfg) { base.createConfigurationContext(cfg) }
+    // Wrap, don't replace: Compose finds the Activity (result registry, back dispatcher) by walking baseContext.
+    val ctx = remember(base, cfg) {
+        val res = base.createConfigurationContext(cfg).resources
+        object : android.content.ContextWrapper(base) { override fun getResources() = res }
+    }
     val view = LocalView.current
     SideEffect {
         val w = (base as? Activity)?.window ?: return@SideEffect
