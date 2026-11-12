@@ -142,11 +142,17 @@ private val LANGS = listOf(
     Triple("sd-Arab-IN", "Sindhi", "سنڌي"),
 )
 
-private fun langNative(code: String) = LANGS.firstOrNull { it.first == code }?.third ?: code
-private fun langEnglish(code: String) = LANGS.firstOrNull { it.first == code }?.second ?: code
+/** A language outside the picker (Tamil, Urdu…) still gets its own name from the platform: "ta-IN" → "தமிழ்". */
+private fun localeName(code: String, inLocale: (Locale) -> Locale): String {
+    val loc = Locale.forLanguageTag(code)
+    return loc.getDisplayLanguage(inLocale(loc)).takeIf { it.isNotBlank() && it != loc.language } ?: code
+}
+
+internal fun langNative(code: String) = LANGS.firstOrNull { it.first == code }?.third ?: localeName(code) { it }
+internal fun langEnglish(code: String) = LANGS.firstOrNull { it.first == code }?.second ?: localeName(code) { Locale.ENGLISH }
 
 /** First grapheme of the native name: "हि", "த", "తె". Used as the row's language mark. */
-private fun langGlyph(code: String): String {
+internal fun langGlyph(code: String): String {
     if (code == "en-IN") return "En"
     val s = langNative(code)
     val it = BreakIterator.getCharacterInstance().apply { setText(s) }

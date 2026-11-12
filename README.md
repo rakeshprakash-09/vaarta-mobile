@@ -200,7 +200,7 @@ the real UI, not mockups. Regenerate with `tools/emu-check.sh` after any screen 
 
 Verified:
 
-- JVM unit tests: 12/12 green (`./gradlew testDebugUnitTest`).
+- JVM unit tests: 15/15 green (`./gradlew testDebugUnitTest`).
 - Emulator pass over every screen: 0 crash lines, 0 app errors at `*:E` in logcat.
 - Home screen on a Galaxy S25 Ultra: group sections render with per-group counts; collapsing a
   section hides its rows and keeps the count; expanding restores them.
