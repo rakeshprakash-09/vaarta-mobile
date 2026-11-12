@@ -121,14 +121,17 @@ object Gemini {
         }
     }
 
+    // The caps include thinking tokens, and a cut-short reply fails. A high cap costs nothing unused.
+    private const val MAX_OUT = 32768
+
     /** Transcript -> short markdown summary. The whole transcript goes in; output capped. */
     fun summarize(key: String, transcript: String, english: Boolean = false): String =
-        generate(key, summaryPrompt(english), transcript, 8192)
+        generate(key, summaryPrompt(english), transcript, MAX_OUT)
 
     /** Transcript -> English, same paragraphs. Used when the user wants English output.
-     *  Sent in parts: one call's output cap (16k tokens) holds only about 1 h of text. */
+     *  Sent in parts: one call's output holds only about 1 h of text. */
     fun toEnglish(key: String, transcript: String): String =
-        chunks(transcript, TRANSLATE_CHUNK).joinToString("\n\n") { generate(key, TRANSLATE_PROMPT, it, 16384) }
+        chunks(transcript, TRANSLATE_CHUNK).joinToString("\n\n") { generate(key, TRANSLATE_PROMPT, it, MAX_OUT) }
 
     private const val TRANSLATE_CHUNK = 30_000
 
@@ -145,7 +148,11 @@ object Gemini {
         return out
     }
 
-    private fun generate(key: String, system: String, input: String, maxOut: Int): String {
+    /** One retry: a 4 h meeting is 7+ translation calls, and one network blip would lose them all. */
+    private fun generate(key: String, system: String, input: String, maxOut: Int): String =
+        try { generateOnce(key, system, input, maxOut) } catch (e: IOException) { generateOnce(key, system, input, maxOut) }
+
+    private fun generateOnce(key: String, system: String, input: String, maxOut: Int): String {
         val body = JSONObject().apply {
             put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             put("contents", JSONArray().put(JSONObject().apply {
@@ -154,7 +161,7 @@ object Gemini {
             }))
             put("generationConfig", JSONObject().apply {
                 put("temperature", 0.2)
-                put("maxOutputTokens", maxOut)   // summary: multi-topic output plus thinking
+                put("maxOutputTokens", maxOut)   // output plus thinking
             })
         }.toString().toByteArray()
 
