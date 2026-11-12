@@ -122,16 +122,23 @@ object Gemini {
     }
 
     /** Transcript -> short markdown summary. Input capped, output capped. */
-    fun summarize(key: String, transcript: String): String {
+    fun summarize(key: String, transcript: String, english: Boolean = false): String =
+        generate(key, summaryPrompt(english), transcript, 4096)
+
+    /** Transcript -> English, same paragraphs. Used when the user wants English output. */
+    fun toEnglish(key: String, transcript: String): String =
+        generate(key, TRANSLATE_PROMPT, transcript, 16384)
+
+    private fun generate(key: String, system: String, input: String, maxOut: Int): String {
         val body = JSONObject().apply {
-            put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SUMMARY_PROMPT))))
+            put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             put("contents", JSONArray().put(JSONObject().apply {
                 put("role", "user")
-                put("parts", JSONArray().put(JSONObject().put("text", transcript.take(60_000))))
+                put("parts", JSONArray().put(JSONObject().put("text", input.take(60_000))))
             }))
             put("generationConfig", JSONObject().apply {
                 put("temperature", 0.2)
-                put("maxOutputTokens", 4096)    // multi-topic output plus thinking
+                put("maxOutputTokens", maxOut)   // summary: multi-topic output plus thinking
             })
         }.toString().toByteArray()
 
@@ -162,9 +169,19 @@ object Gemini {
         return out.trim().replace("```markdown", "").replace("```", "").trim()
     }
 
+    private const val TRANSLATE_PROMPT =
+        "Translate this meeting transcript into English. Keep the paragraph breaks. " +
+            "Output the translation only, no preamble. Do not add or drop content."
+
+    private fun summaryPrompt(english: Boolean) = SUMMARY_PROMPT.replace(
+        "Reply in the same language as the transcript, including the section headings.",
+        if (english) "Reply in English, including the section headings."
+        else "Reply in the same language as the transcript, including the section headings.",
+    )
+
     private const val SUMMARY_PROMPT =
-        "You are a meeting assistant. Reply in the same language as the transcript, " +
-            "including the section headings. Output markdown only, no preamble, be terse.\n" +
+        "You are a meeting assistant. Reply in the same language as the transcript, including the section headings. " +
+            "Output markdown only, no preamble, be terse.\n" +
             "Sections, in this order:\n" +
             "## Summary - 3-6 bullets on what was discussed and decided.\n" +
             "## Next steps - `- [owner] task (deadline)` lines; drop [owner] or (deadline) if not stated.\n" +

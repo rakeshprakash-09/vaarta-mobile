@@ -1,6 +1,16 @@
 package com.vaarta.mobile
 
+import android.app.Activity
+import android.content.res.Configuration
 import android.provider.Settings
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -94,12 +104,34 @@ private fun scheme(p: Palette, dark: Boolean): ColorScheme = (if (dark) darkColo
     error = p.danger, onError = p.ground,
 )
 
-/** Light or dark follows the phone. */
+/** "system", "light" or "dark". Set from Settings; MainActivity loads it at start. */
+var themeMode by mutableStateOf("system")
+
+/** Light or dark follows the Settings choice, which defaults to the phone. */
 @Composable
 fun VaartaTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val dark = when (themeMode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val p = if (dark) Dark else Light
-    CompositionLocalProvider(LocalPalette provides p) {
+    // Re-resolve night-qualified resources (the logo) against the chosen mode, not the phone's.
+    val base = LocalContext.current
+    val cfg = remember(base, dark) {
+        Configuration(base.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }
+    }
+    val ctx = remember(base, cfg) { base.createConfigurationContext(cfg) }
+    val view = LocalView.current
+    SideEffect {
+        val w = (base as? Activity)?.window ?: return@SideEffect
+        w.statusBarColor = p.ground.toArgb()
+        w.navigationBarColor = p.ground.toArgb()
+        WindowCompat.getInsetsController(w, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+    CompositionLocalProvider(LocalPalette provides p, LocalContext provides ctx, LocalConfiguration provides cfg) {
         MaterialTheme(colorScheme = remember(dark) { scheme(p, dark) }, typography = VaartaTypography, content = content)
     }
 }

@@ -264,9 +264,15 @@ class RecorderService : Service() {
         var m = base.copy(durationSec = durationSec, transcript = spoken)
         Store.save(this, m)
         if (m.transcript.isNotBlank() && key.isNotBlank()) {
-            status.value = "Summarizing…"
+            val english = Store.outLang(this) == "english"
             try {
-                m = m.copy(summary = Gemini.summarize(key, m.transcript))
+                if (english) {
+                    status.value = "Translating…"
+                    m = m.copy(transcript = Gemini.toEnglish(key, m.transcript))
+                    Store.save(this, m)
+                }
+                status.value = "Summarizing…"
+                m = m.copy(summary = Gemini.summarize(key, m.transcript, english))
                 Store.save(this, m)
             } catch (e: Exception) {
                 status.value = "Summary failed: ${e.message?.take(100)}"

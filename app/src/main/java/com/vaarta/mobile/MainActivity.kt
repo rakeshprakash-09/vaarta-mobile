@@ -169,6 +169,7 @@ private sealed interface Screen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        themeMode = Store.theme(this)
         setContent {
             VaartaTheme {
                 Surface(Modifier.fillMaxSize(), color = Ground) { Root() }
@@ -565,7 +566,7 @@ private fun MeetingRow(m: Meeting, order: Int = 0, arrive: Boolean = false, onCl
             Spacer(Modifier.height(4.dp))
             // The section header already names the group, so the meta line is time and summary state.
             Row {
-                Text(timeOf(m.createdAt), style = MaterialTheme.typography.labelSmall, color = Muted)
+                Text(stampOf(m.createdAt), style = MaterialTheme.typography.labelSmall, color = Muted)
                 if (m.summary.isNotBlank()) Text("  ·  Summary ready", style = MaterialTheme.typography.labelSmall, color = Orange)
             }
         }
@@ -906,7 +907,7 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 cur.transcript.isNotBlank() -> FilledTonalButton(onClick = {
                     busy = true; err = ""
                     scope.launch {
-                        val res = withContext(Dispatchers.IO) { runCatching { Gemini.summarize(Store.apiKey(ctx), cur.transcript) } }
+                        val res = withContext(Dispatchers.IO) { runCatching { Gemini.summarize(Store.apiKey(ctx), cur.transcript, Store.outLang(ctx) == "english") } }
                         res.onSuccess { s -> val upd = cur.copy(summary = s); Store.save(ctx, upd); m = upd; onChanged() }
                             .onFailure { err = "Couldn't summarise: ${it.message?.take(120) ?: "network error"}. Try again." }
                         busy = false
@@ -955,6 +956,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
     var expandLang by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
     var buzz by remember { mutableStateOf(Store.buzz(ctx)) }
+    var outLang by remember { mutableStateOf(Store.outLang(ctx)) }
 
     Scaffold(
         containerColor = Ground,
@@ -967,7 +969,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
         },
         bottomBar = {
             Button(
-                onClick = { Store.setApiKey(ctx, key); Store.setLang(ctx, lang); Store.setBuzz(ctx, buzz); onSaved() },
+                onClick = { Store.setApiKey(ctx, key); Store.setLang(ctx, lang); Store.setBuzz(ctx, buzz); Store.setOutLang(ctx, outLang); onSaved() },
                 enabled = key.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
                 shape = RoundedCornerShape(26.dp),
@@ -1024,6 +1026,42 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+
+            Spacer(Modifier.height(28.dp))
+            SectionLabel("Transcript and summary language", Ink)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container).padding(4.dp)) {
+                listOf("meeting" to "Meeting language", "english" to "English").forEach { (id, label) ->
+                    val on = outLang == id
+                    Text(
+                        label, style = MaterialTheme.typography.labelLarge,
+                        color = if (on) OnOrange else Ink, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                            .background(if (on) Orange else Color.Transparent)
+                            .clickable { outLang = id }
+                            .padding(vertical = 11.dp),
+                    )
+                }
+            }
+            Text(
+                "English translates the transcript and writes the summary in English. The original wording is not kept.",
+                style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(top = 6.dp),
+            )
+
+            Spacer(Modifier.height(28.dp))
+            SectionLabel("Theme", Ink)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container).padding(4.dp)) {
+                listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, label) ->
+                    val on = themeMode == id
+                    Text(
+                        label, style = MaterialTheme.typography.labelLarge,
+                        color = if (on) OnOrange else Ink, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                            .background(if (on) Orange else Color.Transparent)
+                            .clickable { themeMode = id; Store.setTheme(ctx, id) }
+                            .padding(vertical = 11.dp),
+                    )
                 }
             }
 
@@ -1100,5 +1138,5 @@ private fun fmtDur(s: Int): String = if (s >= 3600) "%d:%02d:%02d".format(s / 36
 private fun dayStamp(ts: Long): String =
     if (ts == 0L) "Meeting" else SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(ts))
 
-private fun timeOf(ts: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ts))
+private fun stampOf(ts: Long): String = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(ts))
 

@@ -66,6 +66,14 @@ object Store {
     fun lang(c: Context) = prefs(c).getString("lang", "unknown").orEmpty()
     fun setLang(c: Context, l: String) = prefs(c).edit().putString("lang", l).apply()
 
+    /** Transcript and summary language: "meeting" (as spoken) or "english". */
+    fun outLang(c: Context) = prefs(c).getString("out_lang", "meeting").orEmpty()
+    fun setOutLang(c: Context, v: String) = prefs(c).edit().putString("out_lang", v).apply()
+
+    /** "system", "light" or "dark". */
+    fun theme(c: Context) = prefs(c).getString("theme", "system").orEmpty()
+    fun setTheme(c: Context, t: String) = prefs(c).edit().putString("theme", t).apply()
+
     /** Buzz when the 60 min recording cap is near. On by default. */
     fun buzz(c: Context) = prefs(c).getBoolean("buzz", true)
     fun setBuzz(c: Context, on: Boolean) = prefs(c).edit().putBoolean("buzz", on).apply()
