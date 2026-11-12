@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Vaarta mark: two voices in conversation (Graphite & Orange). Orange voice, peach reply with talking dots.
-     Overlap kept to the bottom-right quarter so the orange voice still reads at 24dp. -->
+<!-- In-app logo: the launcher icon as a rounded tile. Colours follow the theme. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="52dp"
     android:height="52dp"
-    android:viewportWidth="52"
-    android:viewportHeight="52">
-    <path android:fillColor="#A6470A"
-        android:pathData="M13,2 H25 A11,11 0 0 1 36,13 V19 A11,11 0 0 1 25,30 H13 A11,11 0 0 1 2,19 V13 A11,11 0 0 1 13,2 Z M5,25 L3,38 L16,29 Z" />
-    <path android:fillColor="#FFDBC9" android:strokeColor="#F7F8F9" android:strokeWidth="2.5" android:strokeLineJoin="round"
-        android:pathData="M31,18 H39 A11,11 0 0 1 50,29 V33 A11,11 0 0 1 39,44 H31 A11,11 0 0 1 20,33 V29 A11,11 0 0 1 31,18 Z" />
-    <path android:fillColor="#FFDBC9" android:pathData="M45,40 L49,51 L37,43 Z" />
-    <path android:fillColor="#351000"
-        android:pathData="M28,31m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0 M35,31m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0 M42,31m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="@color/mark"
+        android:pathData="M30,0 H78 A30,30 0 0 1 108,30 V78 A30,30 0 0 1 78,108 H30 A30,30 0 0 1 0,78 V30 A30,30 0 0 1 30,0 Z" />
+    <!-- No launcher mask here, so the mark can be larger than on the icon. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.3" android:scaleY="1.3">
+        <!-- Head with three text lines cut out (evenOdd), so the lines also show in the monochrome icon. -->
+        <group android:pivotX="54" android:pivotY="52" android:scaleX="0.92" android:scaleY="0.92" android:translateY="2">
+            <path android:fillColor="@color/on_mark" android:fillType="evenOdd"
+                android:pathData="M41,36 A13,13 0 0 1 67,36 V50 A13,13 0 0 1 41,50 Z M49.25,35 H58.75 A2.25,2.25 0 0 1 58.75,39.5 H49.25 A2.25,2.25 0 0 1 49.25,35 Z M49.25,43 H58.75 A2.25,2.25 0 0 1 58.75,47.5 H49.25 A2.25,2.25 0 0 1 49.25,43 Z M49.25,51 H53.75 A2.25,2.25 0 0 1 53.75,55.5 H49.25 A2.25,2.25 0 0 1 49.25,51 Z" />
+            <path android:strokeColor="@color/on_mark" android:strokeWidth="5" android:strokeLineCap="round"
+                android:pathData="M33,48 A21,21 0 0 0 75,48 M54,69 V81 M45,82 H63" />
+        </group>
+    </group>
 </vector>

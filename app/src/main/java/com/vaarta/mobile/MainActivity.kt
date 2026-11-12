@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
@@ -170,9 +171,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         themeMode = Store.theme(this)
+        // Splash only on a cold start, and not when the app opens onto a running recording.
+        val coldStart = savedInstanceState == null && !RecorderService.recording.value
         setContent {
             VaartaTheme {
-                Surface(Modifier.fillMaxSize(), color = Ground) { Root() }
+                var splash by rememberSaveable { mutableStateOf(coldStart) }
+                Surface(Modifier.fillMaxSize(), color = Ground) {
+                    Crossfade(splash, animationSpec = tween(if (motionOn()) 300 else 0), label = "splash") {
+                        if (it) Splash { splash = false } else Root()
+                    }
+                }
             }
         }
     }

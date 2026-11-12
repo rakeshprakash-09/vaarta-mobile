@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="vaarta_bg">#121314</color>
+    <color name="mark">#FFB68A</color>
+    <color name="on_mark">#552100</color>
 </resources>

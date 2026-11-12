@@ -63,10 +63,24 @@ listed language.
 
 ## Logo
 
-Two speech bubbles in conversation: orange voice behind, peach reply in front with three talking dots
-and a keyline in the ground colour between them. `ic_logo.xml` has a dark twin in `drawable-night/`
-(light orange voice, deep orange reply). The launcher icon uses the light colours on a `#F7F8F9`
-background, with a monochrome layer for themed icons.
+"Mic that writes": a studio microphone whose capsule holds three text lines (two long, one short),
+on a U-shaped stand. Record, then read. Cream `#FFE7D9` on Airport orange `#A6470A`; the text lines are
+cut out of the capsule (even-odd fill), so the same foreground works as the monochrome layer. No script
+letters in the mark: the product serves every Indian language equally. `ic_logo.xml` puts the mic on a
+rounded tile for the top bar (30 dp) and the empty state (88 dp), following the theme through
+`@color/mark` / `@color/on_mark` (dark: `#FFB68A` tile, `#552100` mic).
+
+## Splash
+
+The Android 12+ system splash is only the plain `vaarta_bg` background (no icon). The app then shows
+`Splash.kt` once per cold start: "Vaarta" (headlineMedium face, 48 sp) in the centre, on a loose 5-column
+field of "ka" in each of India's 12 scripts, one entry per script so none outweighs another: क ক ਕ ક କ க
+క ಕ ക ک ᱠ ꯀ (Devanagari, Bengali-Assamese, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam,
+Perso-Arabic, Ol Chiki, Meetei Mayek). This is wider than the transcription picker on purpose. The
+letters are Ink at 10–16% opacity, one in twelve in Orange (a different script each time); a band around the name stays clear.
+Letters fade in on a stagger and the name rises 12 dp (650 ms, emphasized), it holds 450 ms, then
+crossfades (300 ms) into Home. It is skipped when the app opens onto a running recording. "Remove
+animations" shows it static.
 
 ## Motion
 
