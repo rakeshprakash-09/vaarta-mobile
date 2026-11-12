@@ -121,20 +121,36 @@ object Gemini {
         }
     }
 
-    /** Transcript -> short markdown summary. Input capped, output capped. */
+    /** Transcript -> short markdown summary. The whole transcript goes in; output capped. */
     fun summarize(key: String, transcript: String, english: Boolean = false): String =
         generate(key, summaryPrompt(english), transcript, 4096)
 
-    /** Transcript -> English, same paragraphs. Used when the user wants English output. */
+    /** Transcript -> English, same paragraphs. Used when the user wants English output.
+     *  Sent in parts: one call's output cap (16k tokens) holds only about 1 h of text. */
     fun toEnglish(key: String, transcript: String): String =
-        generate(key, TRANSLATE_PROMPT, transcript, 16384)
+        chunks(transcript, TRANSLATE_CHUNK).joinToString("\n\n") { generate(key, TRANSLATE_PROMPT, it, 16384) }
+
+    private const val TRANSLATE_CHUNK = 30_000
+
+    /** Splits at paragraph breaks into parts of at most [max] chars. A longer paragraph is cut hard. */
+    internal fun chunks(text: String, max: Int): List<String> {
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        for (p in text.split("\n\n").flatMap { it.chunked(max) }) {
+            if (cur.isNotEmpty() && cur.length + 2 + p.length > max) { out += cur.toString(); cur.clear() }
+            if (cur.isNotEmpty()) cur.append("\n\n")
+            cur.append(p)
+        }
+        if (cur.isNotEmpty()) out += cur.toString()
+        return out
+    }
 
     private fun generate(key: String, system: String, input: String, maxOut: Int): String {
         val body = JSONObject().apply {
             put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             put("contents", JSONArray().put(JSONObject().apply {
                 put("role", "user")
-                put("parts", JSONArray().put(JSONObject().put("text", input.take(60_000))))
+                put("parts", JSONArray().put(JSONObject().put("text", input)))
             }))
             put("generationConfig", JSONObject().apply {
                 put("temperature", 0.2)
@@ -149,7 +165,7 @@ object Gemini {
             setRequestProperty("Content-Length", body.size.toString())
             doOutput = true
             connectTimeout = 20_000
-            readTimeout = 120_000
+            readTimeout = 300_000   // a multi-hour transcript takes longer to read
         }
         conn.outputStream.use { it.write(body) }
         val code = conn.responseCode

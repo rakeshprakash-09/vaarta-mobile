@@ -704,21 +704,6 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
                 style = MaterialTheme.typography.bodySmall, color = Danger,
             )
         }
-        // Last 10 min of the v1 cap: a banner, not a dialog, so Stop stays reachable. Flash reuses the slow
-        // 0.9 s dot pulse (well under 3 flashes/s) and is static when motion is off.
-        val left = RecorderService.MAX_SEC - elapsed
-        if (left in 1..RecorderService.BUZZ_LEFT_SEC.first()) Row(
-            Modifier.fillMaxWidth().background(Danger.copy(alpha = 0.18f * pulse))
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Recording limit: stops automatically", style = MaterialTheme.typography.bodySmall, color = Danger)
-            Text(
-                fmtDur(left) + " left", style = MaterialTheme.typography.labelLarge, color = Danger,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.semantics { contentDescription = "${left / 60} minutes ${left % 60} seconds left" },
-            )
-        }
         Text(
             fmtDur(elapsed),
             style = MaterialTheme.typography.displayMedium, color = Ink,
@@ -742,7 +727,6 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
             Spacer(Modifier.height(12.dp))
             Text("Stop & transcribe", style = MaterialTheme.typography.labelLarge, color = Ink)
             Text("Keeps recording if you leave the app", style = MaterialTheme.typography.bodySmall, color = Muted)
-            Text("Stops by itself at ${RecorderService.MAX_SEC / 60} min", style = MaterialTheme.typography.bodySmall, color = Muted)
         }
     }
 }
@@ -955,7 +939,6 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
     var lang by remember { mutableStateOf(Store.lang(ctx)) }
     var expandLang by remember { mutableStateOf(false) }
     var showKey by remember { mutableStateOf(false) }
-    var buzz by remember { mutableStateOf(Store.buzz(ctx)) }
     var outLang by remember { mutableStateOf(Store.outLang(ctx)) }
 
     Scaffold(
@@ -969,7 +952,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
         },
         bottomBar = {
             Button(
-                onClick = { Store.setApiKey(ctx, key); Store.setLang(ctx, lang); Store.setBuzz(ctx, buzz); Store.setOutLang(ctx, outLang); onSaved() },
+                onClick = { Store.setApiKey(ctx, key); Store.setLang(ctx, lang); Store.setOutLang(ctx, outLang); onSaved() },
                 enabled = key.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
                 shape = RoundedCornerShape(26.dp),
@@ -1063,16 +1046,6 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                             .padding(vertical = 11.dp),
                     )
                 }
-            }
-
-            Spacer(Modifier.height(28.dp))
-            SectionLabel("Time-limit buzz", Ink)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Recordings stop at 60 min. Buzz the phone at 10, 5 and 1 min left.",
-                    style = MaterialTheme.typography.bodyMedium, color = Ink, modifier = Modifier.weight(1f),
-                )
-                androidx.compose.material3.Switch(checked = buzz, onCheckedChange = { buzz = it })
             }
 
             Spacer(Modifier.height(32.dp))
