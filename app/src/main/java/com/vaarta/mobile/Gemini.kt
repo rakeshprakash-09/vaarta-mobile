@@ -123,7 +123,7 @@ object Gemini {
 
     /** Transcript -> short markdown summary. The whole transcript goes in; output capped. */
     fun summarize(key: String, transcript: String, english: Boolean = false): String =
-        generate(key, summaryPrompt(english), transcript, 4096)
+        generate(key, summaryPrompt(english), transcript, 8192)
 
     /** Transcript -> English, same paragraphs. Used when the user wants English output.
      *  Sent in parts: one call's output cap (16k tokens) holds only about 1 h of text. */
@@ -173,8 +173,11 @@ object Gemini {
             .bufferedReader().use { it.readText() }
         if (code !in 200..299) throw IOException("LLM $code: ${text.take(200)}")
 
-        val parts = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
-            .getJSONObject("content").optJSONArray("parts") ?: JSONArray()
+        val cand = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
+        // A reply cut short (MAX_TOKENS, SAFETY, …) would silently replace the transcript; fail instead.
+        val why = cand.optString("finishReason")
+        if (why != "STOP") throw IOException("LLM stopped early: ${why.ifEmpty { "no reason" }}")
+        val parts = cand.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
         val out = buildString {
             for (i in 0 until parts.length()) {
                 val p = parts.getJSONObject(i)

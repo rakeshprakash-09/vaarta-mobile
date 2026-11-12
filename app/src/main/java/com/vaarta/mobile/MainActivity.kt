@@ -181,17 +181,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root() {
     val ctx = LocalContext.current
-    var meetings by remember { mutableStateOf(Store.list(ctx)) }
+    var meetings by remember { mutableStateOf<List<Meeting>?>(null) }   // null until the first load
     var groups by remember { mutableStateOf(Store.groups(ctx)) }
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf("") }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var note by remember { mutableStateOf("") }
     val motion = motionOn()
 
     fun refresh() {
-        meetings = Store.list(ctx)
-        groups = Store.groups(ctx)
-        if (filter.isNotEmpty() && filter !in groups) filter = ""
+        scope.launch {
+            meetings = withContext(Dispatchers.IO) { Store.list(ctx) }   // parses every meeting file
+            groups = Store.groups(ctx)
+            if (filter.isNotEmpty() && filter !in groups) filter = ""
+        }
     }
 
     val recording by RecorderService.recording.collectAsState()
@@ -200,7 +203,7 @@ private fun Root() {
     val stalled by RecorderService.stalled.collectAsState()
     val committed by RecorderService.liveText.collectAsState()
     val spoken by RecorderService.interim.collectAsState()
-    val live = listOf(committed, spoken).filter { it.isNotBlank() }.joinToString("\n\n")
+    val live = listOf(committed.takeLast(5_000), spoken).filter { it.isNotBlank() }.joinToString("\n\n")
     val level by RecorderService.level.collectAsState()
 
     LaunchedEffect(recording) {
@@ -257,8 +260,8 @@ private fun Root() {
         when (target) {
             Screen.Record -> RecordScreen(elapsed, status, live, level, motion, stalled, onStop = { RecorderService.stop(ctx) })
             Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onSaved = { screen = Screen.Home; note = "" })
-            Screen.Home -> HomeScreen(
-                meetings = meetings,
+            Screen.Home -> meetings?.let { loaded -> HomeScreen(
+                meetings = loaded,
                 groups = groups,
                 filter = filter,
                 note = note,
@@ -268,7 +271,7 @@ private fun Root() {
                 onOpen = { screen = Screen.Detail(it) },
                 onSettings = { screen = Screen.Settings },
                 onRecord = { startRecording() },
-            )
+            ) }
             is Screen.Detail -> DetailScreen(
                 id = target.id,
                 onBack = { screen = Screen.Home; refresh() },
@@ -727,6 +730,7 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
             Spacer(Modifier.height(12.dp))
             Text("Stop & transcribe", style = MaterialTheme.typography.labelLarge, color = Ink)
             Text("Keeps recording if you leave the app", style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text("Stops by itself at ${RecorderService.MAX_SEC / 3600} h", style = MaterialTheme.typography.bodySmall, color = Muted)
         }
     }
 }

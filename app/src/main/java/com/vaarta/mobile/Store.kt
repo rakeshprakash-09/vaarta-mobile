@@ -25,12 +25,14 @@ object Store {
             ?.mapNotNull { f -> runCatching { parse(f.readText()) }.getOrNull() }
             ?.sortedByDescending { it.createdAt } ?: emptyList()
 
-    fun get(c: Context, id: String) = list(c).firstOrNull { it.id == id }
+    fun get(c: Context, id: String) = runCatching { parse(File(dir(c), "$id.json").readText()) }.getOrNull()
 
     // The socket thread saves a final while the UI saves an edit; one writer at a time or the file loses a record.
     @Synchronized
     fun save(c: Context, m: Meeting) {
-        File(dir(c), "${m.id}.json").writeText(
+        // Write a temp file, then rename: a kill mid-write leaves the old file, never a broken one.
+        val tmp = File(dir(c), "${m.id}.json.tmp")
+        tmp.writeText(
             JSONObject().apply {
                 put("id", m.id); put("title", m.title); put("createdAt", m.createdAt)
                 put("durationSec", m.durationSec); put("lang", m.lang)
@@ -38,6 +40,7 @@ object Store {
                 put("group", m.group)
             }.toString()
         )
+        if (!tmp.renameTo(File(dir(c), "${m.id}.json"))) throw java.io.IOException("save failed: ${m.id}")
     }
 
     fun delete(c: Context, id: String) {

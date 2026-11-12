@@ -14,7 +14,8 @@ leads with native script (हिन्दी, বাংলা, ಕನ್ನಡ, 
 ## How it works
 
 - Records 16 kHz mono PCM with `AudioRecord` in a foreground service, so it survives screen-off.
-- **No time limit.** A recording runs until you press Stop. The full transcript goes to the summary
+- **A recording stops by itself at 4 h** (`RecorderService.MAX_SEC`), a guard against a forgotten
+  recording. It then follows the normal stop path: final flush, save, summary. The full transcript goes to the summary
   call. The English translation is sent in parts of 30,000 characters (`Gemini.chunks`), because one
   call's output holds only about 1 h of text. See [Known limits](#known-limits).
 - Streams the audio to Gemini live STT in 100 ms blocks over a WebSocket
@@ -84,10 +85,11 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew testDebugUnitTest
 ```
 
-Six suites, 18 tests, all on the JVM: `SpoolTest` (spool write/read and the drain offset),
+Seven suites, 22 tests, all on the JVM: `SpoolTest` (spool write/read and the drain offset),
 `DrainTest` (replay from offset, no block skipped), `LiveEventTest` (server event parsing, socket
 rotation), `GroupSectionsTest` (group sections: order, unknown group values, Uncategorized last),
-`LangGlyphTest` (language marks), `ChunksTest` (translation parts keep all text).
+`LangGlyphTest` (language marks), `ChunksTest` (translation parts keep all text),
+`TranscriptTest` (each sentence added once; a repeated "Yes." is kept).
 
 ## Emulator check
 
@@ -165,8 +167,9 @@ the real UI, not mockups. Regenerate with `tools/emu-check.sh` after any screen 
 
 ## Known limits
 
-- **No recording cap.** Audio costs live-transcription minutes and about 115 MB of spool per hour
-  until the summary succeeds; a forgotten recording keeps both growing. If the network is down when
+- **4 h cap per recording.** Audio costs live-transcription minutes and about 115 MB of spool per hour
+  until the summary succeeds; the cap bounds a forgotten recording to about 460 MB. No warning
+  fires before the stop. If the network is down when
   you stop, the app replays all queued audio before it finishes, so a long outage plus a long
   meeting can leave "Finishing…" on screen for a long time.
 - No `WakeLock` is held. An aggressive OEM battery manager may kill a long recording; the transcript

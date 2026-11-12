@@ -47,6 +47,8 @@ class RecorderService : Service() {
         private const val SESSION_MS = 9 * 60 * 1000L
         /** Give the server a beat to emit the last finals after audioStreamEnd. */
         private const val FLUSH_MS = 1_200L
+        /** Safety cap for a forgotten recording: it bills live-STT minutes and grows the spool ~115 MB/h. */
+        const val MAX_SEC = 4 * 60 * 60
 
         val recording = MutableStateFlow(false)
         val liveText = MutableStateFlow("")     // committed finals
@@ -99,7 +101,7 @@ class RecorderService : Service() {
         val key = Store.apiKey(this@RecorderService)
         val lang = Store.lang(this@RecorderService)
         val blocks = Channel<ByteArray>(Channel.UNLIMITED)   // one item per 100 ms of captured audio
-        val text = StringBuffer()                            // the socket thread appends, the UI reads the flow
+        val text = Transcript()                              // the socket thread appends, the UI reads the flow
         val lock = Any()                                     // commit() runs on the socket thread and on ours
         val meeting = newMeeting(lang)
         // Audio always lands on disk first; the socket is just a consumer of it.
@@ -109,16 +111,13 @@ class RecorderService : Service() {
         var session: Gemini.Live? = null
 
         /** The only door text enters the transcript by: a server final, or an interim rescued at a seam. */
-        fun commit(raw: String) {
-            val t = raw.trim()
+        fun commit(raw: String, rescue: Boolean = false) {
             synchronized(lock) {
                 interim.value = ""
-                if (t.isEmpty() || text.toString().endsWith(t)) return   // a late final for text already rescued
-                if (text.isNotEmpty()) text.append("\n\n")
-                text.append(t)
-                liveText.value = text.toString()
+                val all = text.add(raw, rescue) ?: return
+                liveText.value = all
                 // crash-safe: every final hits disk, so a kill mid-meeting keeps the transcript
-                Store.save(this@RecorderService, meeting.copy(transcript = text.toString(), durationSec = elapsedSec.value))
+                Store.save(this@RecorderService, meeting.copy(transcript = all, durationSec = elapsedSec.value))
             }
         }
 
@@ -129,7 +128,7 @@ class RecorderService : Service() {
             delay(FLUSH_MS)
             runCatching { s.close() }
             session = null
-            if (interim.value.isNotBlank()) commit(interim.value)
+            if (interim.value.isNotBlank()) commit(interim.value, rescue = true)
         }
 
         suspend fun open(): Gemini.Live? = try {
@@ -211,6 +210,7 @@ class RecorderService : Service() {
             val chunk = if (n == block.size) block.copyOf() else block.copyOf(n)
             if (spool != null) runCatching { spool.write(chunk, chunk.size) }   // disk first, socket second
             blocks.trySend(chunk)
+            if (samples / RATE >= MAX_SEC) running = false   // cap hit: the normal stop path saves and summarises
         }
         rec.stop()
         rec.release()
@@ -246,17 +246,19 @@ class RecorderService : Service() {
         Store.save(this, m)
         if (m.transcript.isNotBlank() && key.isNotBlank()) {
             val english = Store.outLang(this) == "english"
+            var step = "Translation"
             try {
                 if (english) {
                     status.value = "Translating…"
                     m = m.copy(transcript = Gemini.toEnglish(key, m.transcript))
                     Store.save(this, m)
                 }
+                step = "Summary"
                 status.value = "Summarizing…"
                 m = m.copy(summary = Gemini.summarize(key, m.transcript, english))
                 Store.save(this, m)
             } catch (e: Exception) {
-                status.value = "Summary failed: ${e.message?.take(100)}"
+                status.value = "$step failed: ${e.message?.take(100)}"
             }
         }
         // Transcript complete and summarised: the audio backup has done its job. A blank transcript
@@ -308,4 +310,28 @@ class RecorderService : Service() {
         recording.value = false
         super.onDestroy()
     }
+}
+
+/**
+ * The meeting text. A sentence the server never finalised is rescued from the interim at a socket
+ * seam; if its final arrives late, that one final is dropped. Any other repeat ("Yes." twice) is kept.
+ */
+internal class Transcript {
+    private val sb = StringBuilder()
+    private var rescued = ""
+
+    /** Returns the whole transcript after the add, or null when nothing was added. */
+    @Synchronized
+    fun add(raw: String, rescue: Boolean = false): String? {
+        val t = raw.trim()
+        if (t.isEmpty()) return null
+        if (!rescue && t == rescued) { rescued = ""; return null }
+        rescued = if (rescue) t else ""
+        if (sb.isNotEmpty()) sb.append("\n\n")
+        sb.append(t)
+        return sb.toString()
+    }
+
+    @Synchronized
+    override fun toString() = sb.toString()
 }
