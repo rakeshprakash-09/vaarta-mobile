@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vaarta mark: two voices in conversation (Graphite & Orange). Orange voice, peach reply with talking dots.
+     Overlap kept to the bottom-right quarter so the orange voice still reads at 24dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="52dp"
+    android:height="52dp"
+    android:viewportWidth="52"
+    android:viewportHeight="52">
+    <path android:fillColor="#FFB68A"
+        android:pathData="M13,2 H25 A11,11 0 0 1 36,13 V19 A11,11 0 0 1 25,30 H13 A11,11 0 0 1 2,19 V13 A11,11 0 0 1 13,2 Z M5,25 L3,38 L16,29 Z" />
+    <path android:fillColor="#7A3000" android:strokeColor="#121314" android:strokeWidth="2.5" android:strokeLineJoin="round"
+        android:pathData="M31,18 H39 A11,11 0 0 1 50,29 V33 A11,11 0 0 1 39,44 H31 A11,11 0 0 1 20,33 V29 A11,11 0 0 1 31,18 Z" />
+    <path android:fillColor="#7A3000" android:pathData="M45,40 L49,51 L37,43 Z" />
+    <path android:fillColor="#FFDBC9"
+        android:pathData="M28,31m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0 M35,31m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0 M42,31m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
+</vector>

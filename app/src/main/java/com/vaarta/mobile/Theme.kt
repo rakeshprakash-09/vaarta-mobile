@@ -1,71 +1,113 @@
 package com.vaarta.mobile
 
 import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/* Indigo & Haldi. Contrast on white: Ink 17.4 · Indigo 10.0 · Muted 6.3 · HaldiDeep 5.9 · white-on-Indigo 10.0.
-   Haldi itself is 2.2:1 on white, so it is a fill only, never text, and only for live state + the logo. */
-val Indigo = Color(0xFF2B3990)
-val IndigoSoft = Color(0xFFE8EAF6)
-val Haldi = Color(0xFFE8A317)
-val HaldiDeep = Color(0xFF8A5A00)
-val Ink = Color(0xFF151833)
-val Muted = Color(0xFF5A5F78)
-val Paper = Color(0xFFFFFFFF)
-val Tint = Color(0xFFF4F5FB)
-val Line = Color(0xFFE3E5EF)
-val Danger = Color(0xFFC2410C)
+/* Graphite & Orange. Grey everywhere; orange only on what you can press (Record, Stop, Save, switches)
+   and on "Summary ready". Contrast, light / dark: Ink on Ground 16.9 / 15.4 · Muted 8.8 / 10.9 ·
+   Orange on Ground 5.6 / 10.9 · OnOrange on Orange 6.0 / 7.7. */
+data class Palette(
+    val ground: Color, val container: Color, val containerHigh: Color,
+    val ink: Color, val muted: Color, val rule: Color, val outline: Color,
+    val orange: Color, val onOrange: Color, val orangeSoft: Color, val onOrangeSoft: Color,
+    val danger: Color, val live: Color,
+)
 
-// System face: 0 KB, and the platform Noto fallbacks already cover all 22 scripts.
-private val Sans = FontFamily.Default
+private val Light = Palette(
+    ground = Color(0xFFF7F8F9), container = Color(0xFFECEEF0), containerHigh = Color(0xFFE2E2E6),
+    ink = Color(0xFF1B1C1E), muted = Color(0xFF45474A), rule = Color(0xFFE0E2E5), outline = Color(0xFF75777A),
+    orange = Color(0xFFA6470A), onOrange = Color(0xFFFFFFFF), orangeSoft = Color(0xFFFFDBC9), onOrangeSoft = Color(0xFF351000),
+    danger = Color(0xFFBA1A1A), live = Color(0xFFBA1A1A),
+)
+
+private val Dark = Palette(
+    ground = Color(0xFF121314), container = Color(0xFF1E2022), containerHigh = Color(0xFF3A3C3F),
+    ink = Color(0xFFE3E3E5), muted = Color(0xFFC5C6C9), rule = Color(0xFF2E3033), outline = Color(0xFF8F9194),
+    orange = Color(0xFFFFB68A), onOrange = Color(0xFF552100), orangeSoft = Color(0xFF7A3000), onOrangeSoft = Color(0xFFFFDBC9),
+    danger = Color(0xFFFFB4AB), live = Color(0xFFFFB4AB),
+)
+
+private val LocalPalette = staticCompositionLocalOf { Light }
+
+val Ground: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.ground
+val Container: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.container
+val ContainerHigh: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.containerHigh
+val Ink: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.ink
+val Muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
+val Rule: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.rule
+val Outline: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.outline
+val Orange: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.orange
+val OnOrange: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onOrange
+val Danger: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.danger
+/** Recording dot. Red, not orange: orange means "press me", the dot means "mic is on". */
+val Live: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.live
+
+// Wix Madefor Text, one variable file (155 KB). Indic scripts fall back to the platform Noto faces.
+@OptIn(ExperimentalTextApi::class)
+private fun wix(w: Int) = Font(R.font.wix_madefor_text, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+private val Sans = FontFamily(wix(400), wix(500), wix(600), wix(700))
 
 val VaartaTypography = Typography(
-    displayMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Light, fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-1.5).sp, fontFeatureSettings = "tnum"),
-    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp),
-    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, letterSpacing = (-0.2).sp),
+    displayMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 56.sp, lineHeight = 62.sp, letterSpacing = (-1).sp, fontFeatureSettings = "tnum"),
+    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.3).sp),
+    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
     titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
     bodyLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 25.sp),
     bodyMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum"),
+    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
+    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum"),
 )
 
-val VaartaScheme = lightColorScheme(
-    primary = Indigo,
-    onPrimary = Paper,
-    primaryContainer = IndigoSoft,
-    onPrimaryContainer = Indigo,
-    secondary = Haldi,
-    onSecondary = Ink,
-    secondaryContainer = IndigoSoft,
-    onSecondaryContainer = Indigo,
-    background = Paper,
-    onBackground = Ink,
-    surface = Paper,
-    onSurface = Ink,
-    surfaceVariant = Tint,
-    onSurfaceVariant = Muted,
-    surfaceContainerLowest = Paper,
-    surfaceContainerLow = Tint,
-    surfaceContainer = Tint,
-    surfaceContainerHigh = Tint,
-    surfaceContainerHighest = Line,
-    outline = Line,
-    outlineVariant = Line,
-    error = Danger,
-    onError = Paper,
+private fun scheme(p: Palette, dark: Boolean): ColorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+    primary = p.orange, onPrimary = p.onOrange,
+    primaryContainer = p.orangeSoft, onPrimaryContainer = p.onOrangeSoft,
+    secondary = p.ink, onSecondary = p.ground,
+    secondaryContainer = p.containerHigh, onSecondaryContainer = p.ink,
+    background = p.ground, onBackground = p.ink,
+    surface = p.ground, onSurface = p.ink,
+    surfaceVariant = p.container, onSurfaceVariant = p.muted,
+    surfaceContainerLowest = p.ground, surfaceContainerLow = p.container, surfaceContainer = p.container,
+    surfaceContainerHigh = p.container, surfaceContainerHighest = p.containerHigh,
+    outline = p.outline, outlineVariant = p.rule,
+    error = p.danger, onError = p.ground,
 )
+
+/** Light or dark follows the phone. */
+@Composable
+fun VaartaTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val p = if (dark) Dark else Light
+    CompositionLocalProvider(LocalPalette provides p) {
+        MaterialTheme(colorScheme = remember(dark) { scheme(p, dark) }, typography = VaartaTypography, content = content)
+    }
+}
+
+/** Material "emphasized decelerate": things arrive fast and settle. Every entrance uses it. */
+val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+/** Material "emphasized accelerate", for exits. */
+val EmphasizedExit = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
 /** Android "Remove animations" (animator scale 0): transitions cut, loops stop. Live level still moves; it's data. */
 @Composable

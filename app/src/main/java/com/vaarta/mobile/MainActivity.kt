@@ -1,6 +1,13 @@
 package com.vaarta.mobile
 
 import android.Manifest
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.Animatable
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -12,7 +19,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -118,9 +124,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.sqrt
 
-/** Confident arrival, quick exit. */
-private val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-
 /** code, English label, native-script label. Native script is what Indian users scan for. */
 private val LANGS = listOf(
     Triple("unknown", "Auto-detect", "Auto"),
@@ -161,8 +164,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = VaartaScheme, typography = VaartaTypography) {
-                Surface(Modifier.fillMaxSize(), color = Paper) { Root() }
+            VaartaTheme {
+                Surface(Modifier.fillMaxSize(), color = Ground) { Root() }
             }
         }
     }
@@ -229,16 +232,16 @@ private fun Root() {
             if (!motion) EnterTransition.None togetherWith ExitTransition.None
             else when {
                 targetState is Screen.Record ->
-                    (scaleIn(tween(380, easing = EaseOut), initialScale = 0.6f, transformOrigin = fromButton) + fadeIn(tween(220))) togetherWith
+                    (scaleIn(tween(380, easing = Emphasized), initialScale = 0.6f, transformOrigin = fromButton) + fadeIn(tween(220))) togetherWith
                         fadeOut(tween(140))
                 initialState is Screen.Record ->
                     fadeIn(tween(240, delayMillis = 60)) togetherWith
                         (scaleOut(tween(240), targetScale = 0.6f, transformOrigin = fromButton) + fadeOut(tween(200)))
                 targetState is Screen.Detail || targetState is Screen.Settings ->
-                    (slideInHorizontally(tween(320, easing = EaseOut)) { w -> w / 6 } + fadeIn(tween(240))) togetherWith
-                        (slideOutHorizontally(tween(320, easing = EaseOut)) { w -> -w / 12 } + fadeOut(tween(160)))
+                    (slideInHorizontally(tween(320, easing = Emphasized)) { w -> w / 6 } + fadeIn(tween(240))) togetherWith
+                        (slideOutHorizontally(tween(320, easing = Emphasized)) { w -> -w / 12 } + fadeOut(tween(160)))
                 else ->
-                    (slideInHorizontally(tween(320, easing = EaseOut)) { w -> -w / 12 } + fadeIn(tween(240))) togetherWith
+                    (slideInHorizontally(tween(320, easing = Emphasized)) { w -> -w / 12 } + fadeIn(tween(240))) togetherWith
                         (slideOutHorizontally(tween(260)) { w -> w / 6 } + fadeOut(tween(160)))
             }
         },
@@ -296,23 +299,37 @@ private fun HomeScreen(
         onClose = { manage = false },
     )
 
+    // Rows and the Record pill arrive once, when Home first shows; rows scrolled in later just appear.
+    val motion = motionOn()
+    var arriving by remember { mutableStateOf(motion) }
+    LaunchedEffect(Unit) { delay(700); arriving = false }
+    val rise = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(Unit) { delay(120); rise.animateTo(1f, tween(450, easing = Emphasized)) }
+
     Scaffold(
-        containerColor = Paper,
+        containerColor = Ground,
         floatingActionButtonPosition = androidx.compose.material3.FabPosition.Center,
         floatingActionButton = {
-            Column(Modifier.padding(bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                RoundAction(icon = R.drawable.ic_mic, label = "Start recording", onClick = onRecord)
-                Spacer(Modifier.height(8.dp))
-                Text("Record", style = MaterialTheme.typography.labelLarge, color = Ink)
-            }
+            ExtendedFloatingActionButton(
+                onClick = onRecord,
+                icon = { Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(24.dp)) },
+                text = { Text("Record", style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp)) },
+                shape = RoundedCornerShape(30.dp),
+                containerColor = Orange,
+                contentColor = OnOrange,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
+                modifier = Modifier.padding(bottom = 20.dp).height(60.dp)
+                    .graphicsLayer { alpha = rise.value; translationY = (1f - rise.value) * 24.dp.toPx() }
+                    .semantics { contentDescription = "Start recording" },
+            )
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(34.dp))
+                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(30.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("Vaarta", style = MaterialTheme.typography.headlineMedium, color = Ink, modifier = Modifier.weight(1f))
                 IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = Muted) }
@@ -321,7 +338,7 @@ private fun HomeScreen(
                 Text(
                     "${meetings.size} meeting${if (meetings.size == 1) "" else "s"} · ${fmtDur(meetings.sumOf { it.durationSec })} recorded",
                     style = MaterialTheme.typography.bodyMedium, color = Muted,
-                    modifier = Modifier.padding(start = 60.dp, top = 0.dp),
+                    modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
                 )
             }
             if (groups.isNotEmpty()) Row(
@@ -346,7 +363,8 @@ private fun HomeScreen(
                 )
                 else -> {
                     val sections = remember(shown, groups) { groupSections(shown, groups) }
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 132.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp)) {
+                        var n = 0
                         sections.forEach { (name, list) ->
                             val key = "g-$name"
                             val isCollapsed = key in collapsed
@@ -358,7 +376,12 @@ private fun HomeScreen(
                                     onToggle = { collapsed = if (isCollapsed) collapsed - key else collapsed + key },
                                 )
                             }
-                            if (!isCollapsed) items(list, key = { it.id }) { m -> MeetingRow(m) { onOpen(m.id) } }
+                            if (!isCollapsed) {
+                                val first = n; n += list.size
+                                itemsIndexed(list, key = { _, m -> m.id }) { i, m ->
+                                    MeetingRow(m, order = first + i, arrive = arriving) { onOpen(m.id) }
+                                }
+                            }
                         }
                     }
                 }
@@ -384,10 +407,10 @@ internal fun groupSections(meetings: List<Meeting>, groups: List<String>): List<
 private fun GroupHeader(label: String, count: Int, collapsed: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onToggle)
-            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Muted, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.weight(1f))
         Text("$count", style = MaterialTheme.typography.labelSmall, color = Muted)
         Spacer(Modifier.width(6.dp))
         Icon(
@@ -403,12 +426,16 @@ private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(
         selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+        shape = RoundedCornerShape(10.dp),
+        label = { Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium), maxLines = 1) },
+        leadingIcon = if (selected) {
+            { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
+        } else null,
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = Tint, labelColor = Muted,
-            selectedContainerColor = IndigoSoft, selectedLabelColor = Indigo,
+            labelColor = Muted,
+            selectedContainerColor = ContainerHigh, selectedLabelColor = Ink, selectedLeadingIconColor = Ink,
         ),
+        border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = Outline),
     )
 }
 
@@ -425,7 +452,7 @@ private fun ManageGroupsDialog(
 
     AlertDialog(
         onDismissRequest = onClose,
-        containerColor = Paper,
+        containerColor = Container,
         title = { Text("Groups", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
@@ -490,19 +517,26 @@ private fun EmptyHome() {
 private fun Banner(text: String) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp)).background(IndigoSoft).padding(horizontal = 14.dp, vertical = 10.dp),
-    ) { Text(text, style = MaterialTheme.typography.bodyMedium, color = Indigo) }
+            .clip(RoundedCornerShape(12.dp)).background(ContainerHigh).padding(horizontal = 14.dp, vertical = 10.dp),
+    ) { Text(text, style = MaterialTheme.typography.bodyMedium, color = Ink) }
 }
 
+/** A meeting row. [order] staggers the slide-in when Home first shows; [arrive] is false after that. */
 @Composable
-private fun MeetingRow(m: Meeting, onClick: () -> Unit) {
+private fun MeetingRow(m: Meeting, order: Int = 0, arrive: Boolean = false, onClick: () -> Unit) {
+    val a = remember { Animatable(if (arrive) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (a.value < 1f) { delay(40L * order.coerceAtMost(8)); a.animateTo(1f, tween(400, easing = Emphasized)) }
+    }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth()
+            .graphicsLayer { alpha = a.value; translationX = (a.value - 1f) * 14.dp.toPx() }
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(IndigoSoft), contentAlignment = Alignment.Center) {
-            if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), null, tint = Indigo, modifier = Modifier.size(18.dp))
-            else Text(langGlyph(m.lang), style = MaterialTheme.typography.titleMedium, color = Indigo)
+        Box(Modifier.size(40.dp).clip(CircleShape).background(ContainerHigh), contentAlignment = Alignment.Center) {
+            if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), null, tint = Ink, modifier = Modifier.size(18.dp))
+            else Text(langGlyph(m.lang), style = MaterialTheme.typography.titleMedium, color = Ink)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -523,16 +557,15 @@ private fun MeetingRow(m: Meeting, onClick: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Text(
-                listOfNotNull(
-                    m.group.ifBlank { null },
-                    timeOf(m.createdAt),
-                    fmtDur(m.durationSec),
-                    if (m.summary.isNotBlank()) "Summary ready" else null,
-                ).joinToString("  ·  "),
-                style = MaterialTheme.typography.labelSmall, color = Muted,
-            )
+            // The section header already names the group, so the meta line is time and summary state.
+            Row {
+                Text(timeOf(m.createdAt), style = MaterialTheme.typography.labelSmall, color = Muted)
+                if (m.summary.isNotBlank()) Text("  ·  Summary ready", style = MaterialTheme.typography.labelSmall, color = Orange)
+            }
         }
+        Spacer(Modifier.width(12.dp))
+        // Lengths line up in one right-hand column, so a long meeting is easy to spot.
+        Text(fmtDur(m.durationSec), style = MaterialTheme.typography.labelSmall, color = Muted, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -547,7 +580,7 @@ private fun TextPromptDialog(
     var v by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onCancel,
-        containerColor = Paper,
+        containerColor = Container,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             OutlinedTextField(
@@ -559,7 +592,7 @@ private fun TextPromptDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onDone(v.trim()) }, enabled = v.isNotBlank()) { Text("Save", color = Indigo) }
+            TextButton(onClick = { onDone(v.trim()) }, enabled = v.isNotBlank()) { Text("Save", color = Orange) }
         },
         dismissButton = { TextButton(onCancel) { Text("Cancel", color = Muted) } },
     )
@@ -576,7 +609,7 @@ private fun GroupPickerDialog(
     var fresh by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onClose,
-        containerColor = Paper,
+        containerColor = Container,
         title = { Text("Group", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
@@ -607,26 +640,26 @@ private fun GroupOption(label: String, selected: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.weight(1f))
-        if (selected) Icon(Icons.Default.Check, "Selected", tint = Indigo, modifier = Modifier.size(20.dp))
+        if (selected) Icon(Icons.Default.Check, "Selected", tint = Orange, modifier = Modifier.size(20.dp))
     }
 }
 
-/** The one primary action shape in the app: a round indigo button, bottom centre, thumb reach. */
+/** Stop: a round orange button, bottom centre, where the Record pill was. */
 @Composable
 private fun RoundAction(icon: Int, label: String, onClick: () -> Unit, halo: Float = 0f) {
     Box(contentAlignment = Alignment.Center) {
         if (halo > 0f) {
-            // haldi ring = live mic level; it only exists while recording
-            Box(Modifier.size(80.dp).scale(1f + halo).clip(CircleShape).background(Haldi.copy(alpha = 0.35f)))
+            // soft orange ring = live mic level; it only exists while recording
+            Box(Modifier.size(76.dp).scale(1f + halo).clip(CircleShape).background(Orange.copy(alpha = 0.22f)))
         }
         FloatingActionButton(
             onClick = onClick,
             shape = CircleShape,
-            containerColor = Indigo,
-            contentColor = Paper,
+            containerColor = Orange,
+            contentColor = OnOrange,
             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
-            modifier = Modifier.size(76.dp).semantics { contentDescription = label },
-        ) { Icon(painterResource(icon), null, Modifier.size(30.dp)) }
+            modifier = Modifier.size(72.dp).semantics { contentDescription = label },
+        ) { Icon(painterResource(icon), null, Modifier.size(28.dp)) }
     }
 }
 
@@ -635,7 +668,7 @@ private fun RoundAction(icon: Int, label: String, onClick: () -> Unit, halo: Flo
 @Composable
 private fun RecordScreen(elapsed: Int, status: String, live: String, level: Float, motion: Boolean, stalled: Boolean, onStop: () -> Unit) {
     val pulse = if (motion) rememberInfiniteTransition(label = "rec").animateFloat(
-        1f, 0.45f, infiniteRepeatable(tween(900, easing = EaseOut), RepeatMode.Reverse), label = "dot",
+        1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot",
     ).value else 1f
     val amp = sqrt(level.coerceIn(0f, 1f))
     val halo by animateFloatAsState(
@@ -648,10 +681,10 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            // HaldiDeep: plain haldi is 2.2:1 on white, below the 3:1 floor for a status indicator
-            Box(Modifier.size(10.dp).alpha(pulse).clip(CircleShape).background(HaldiDeep))
+            // Red dot, not orange: orange means "press me"; the dot means "the mic is on"
+            Box(Modifier.size(10.dp).alpha(pulse).clip(CircleShape).background(Live))
             Spacer(Modifier.width(8.dp))
-            Text("LIVE", style = MaterialTheme.typography.labelMedium, color = HaldiDeep, fontWeight = FontWeight.SemiBold)
+            Text("Recording", style = MaterialTheme.typography.labelMedium, color = Live)
             Spacer(Modifier.weight(1f))
             if (status.isNotBlank() && status != "Recording…") Text(status, style = MaterialTheme.typography.labelSmall, color = Muted)
         }
@@ -687,7 +720,7 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
         )
         Spacer(Modifier.height(8.dp))
         Waveform(amp, motion)
-        HorizontalDivider(Modifier.padding(top = 16.dp), color = Line)
+        HorizontalDivider(Modifier.padding(top = 16.dp), color = Rule)
 
         SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 20.dp)) {
             Text(
@@ -722,7 +755,7 @@ private fun Waveform(amp: Float, motion: Boolean) {
                 if (motion) spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow) else tween(0),
                 label = "bar$i",
             )
-            Box(Modifier.width(4.dp).height(56.dp * h).clip(RoundedCornerShape(2.dp)).background(Indigo.copy(alpha = 0.35f + 0.65f * f)))
+            Box(Modifier.width(4.dp).height(56.dp * h).clip(RoundedCornerShape(2.dp)).background(Orange.copy(alpha = 0.35f + 0.65f * f)))
         }
     }
 }
@@ -754,15 +787,15 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
-            containerColor = Paper,
+            containerColor = Container,
         )
     }
 
     Scaffold(
-        containerColor = Paper,
+        containerColor = Ground,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Paper, titleContentColor = Ink),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Ground, titleContentColor = Ink),
                 title = {
                     Column {
                         Text(
@@ -813,19 +846,21 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
             }
 
             Spacer(Modifier.height(8.dp))
+            // Material assist chip: the group, tap to change it
             Row(
-                Modifier.fillMaxWidth().clickable { picking = true }.padding(vertical = 10.dp),
+                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Outline, RoundedCornerShape(10.dp))
+                    .clickable { picking = true }.padding(start = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     if (cur.group.isBlank()) "Add to a group" else cur.group,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (cur.group.isBlank()) Muted else Indigo,
-                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = if (cur.group.isBlank()) Muted else Ink,
                 )
+                Spacer(Modifier.width(4.dp))
                 Icon(Icons.Default.KeyboardArrowDown, "Change group", tint = Muted, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(16.dp))
 
             if (renaming) TextPromptDialog(
                 title = "Recording title",
@@ -854,12 +889,12 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
 
             when {
                 cur.summary.isNotBlank() -> Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Tint).padding(18.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container).padding(18.dp),
                 ) {
                     val opensWithHeading = remember(cur.summary) {
                         cur.summary.lines().firstOrNull { it.isNotBlank() }?.let { isHeading(it.trim()) } ?: false
                     }
-                    if (!opensWithHeading) SectionLabel("Summary", Indigo)
+                    if (!opensWithHeading) SectionLabel("Summary", Ink)
                     SelectionContainer { SummaryBody(cur.summary) }
                 }
                 cur.transcript.isNotBlank() -> FilledTonalButton(onClick = {
@@ -916,10 +951,10 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
     var buzz by remember { mutableStateOf(Store.buzz(ctx)) }
 
     Scaffold(
-        containerColor = Paper,
+        containerColor = Ground,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Paper, titleContentColor = Ink),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Ground, titleContentColor = Ink),
                 title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Ink) } },
             )
@@ -955,7 +990,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             Spacer(Modifier.height(28.dp))
             SectionLabel("Spoken language", Ink)
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Tint)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container)
                     .clickable { expandLang = !expandLang }.padding(horizontal = 16.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -970,7 +1005,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(top = 6.dp),
             )
             if (expandLang) {
-                Column(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Tint)) {
+                Column(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Container)) {
                     LazyColumn(Modifier.height(300.dp).fillMaxWidth()) {
                         items(LANGS) { (code, english, native) ->
                             Row(
@@ -979,7 +1014,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                             ) {
                                 Text(native, style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.width(120.dp))
                                 Text(english, style = MaterialTheme.typography.bodyMedium, color = Muted, modifier = Modifier.weight(1f))
-                                if (code == lang) Icon(Icons.Default.Check, "Selected", tint = Indigo, modifier = Modifier.size(20.dp))
+                                if (code == lang) Icon(Icons.Default.Check, "Selected", tint = Orange, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -1018,7 +1053,7 @@ private fun SummaryBody(raw: String) {
             val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")
             when {
                 isBullet -> Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.padding(top = 10.dp).size(5.dp).clip(CircleShape).background(Indigo))
+                    Box(Modifier.padding(top = 10.dp).size(5.dp).clip(CircleShape).background(Orange))
                     Spacer(Modifier.width(10.dp))
                     Text(cleanMd(line.drop(2)), style = MaterialTheme.typography.bodyLarge, color = Ink)
                 }
@@ -1029,7 +1064,7 @@ private fun SummaryBody(raw: String) {
                 )
                 isHeading(line) -> Text(
                     cleanMd(line),
-                    style = MaterialTheme.typography.labelMedium, color = Indigo, fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelMedium, color = Ink, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(top = 8.dp),
                 )
                 else -> Text(cleanMd(line), style = MaterialTheme.typography.bodyLarge, color = Ink)
