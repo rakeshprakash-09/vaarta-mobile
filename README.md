@@ -132,35 +132,36 @@ Save → pick a language (default: auto-detect). The key stays in `SharedPrefere
 
 <table>
 <tr>
-<td><img src="docs/screenshots/home.png" width="250" alt="Home: recordings grouped by group, Uncategorized last, orange Record button"></td>
-<td><img src="docs/screenshots/home-collapsed.png" width="250" alt="Finance collapsed to its header row"></td>
-<td><img src="docs/screenshots/detail.png" width="250" alt="A meeting: summary and transcript"></td>
-</tr>
-<tr>
-<td align="center"><sub>Home, grouped</sub></td>
-<td align="center"><sub>Finance collapsed</sub></td>
-<td align="center"><sub>A meeting</sub></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/recording.png" width="250" alt="Recording: timer, mic level and the Stop button"></td>
-<td><img src="docs/screenshots/settings.png" width="250" alt="Settings: API key, spoken language, privacy"></td>
+<td><img src="docs/screenshots/home.png" width="250" alt="Home: the specimen sheet — the script strip, entry numbers in the margin, second-ink state stamps, ink RECORD key"></td>
+<td><img src="docs/screenshots/detail.png" width="250" alt="A meeting: the summary panel and the transcript collapsed with its own share button"></td>
 <td><img src="docs/screenshots/home-dark.png" width="250" alt="Home in dark theme"></td>
 </tr>
 <tr>
-<td align="center"><sub>Recording</sub></td>
-<td align="center"><sub>Settings</sub></td>
-<td align="center"><sub>Home, dark theme</sub></td>
+<td align="center"><sub>Home, light</sub></td>
+<td align="center"><sub>A meeting, transcript collapsed</sub></td>
+<td align="center"><sub>Home, dark</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/recording.png" width="250" alt="The live log: timer, level, entries printing as they are transcribed"></td>
+<td><img src="docs/screenshots/recording-bar.png" width="250" alt="The recording bar under the list: RECORDING, elapsed time, status and STOP"></td>
+<td><img src="docs/screenshots/settings.png" width="250" alt="Settings with the recording bar, in dark theme"></td>
+</tr>
+<tr>
+<td align="center"><sub>Recording: the live log</sub></td>
+<td align="center"><sub>The recording bar (light)</sub></td>
+<td align="center"><sub>Settings, dark</sub></td>
 </tr>
 </table>
 
-Top row: one section per group, with a recording that has no group under **Uncategorized**; the
-same list with Finance collapsed to its header (the count stays, the rows go); a meeting page.
-Bottom row: the recording screen, Settings, and Home in the dark theme. The app follows the phone's
-light or dark setting. The look is "Graphite & Orange": grey Material 3 with orange only on what
-you can press (see `DESIGN.md`). A dark meeting page is in `docs/screenshots/detail-dark.png`.
+A meeting page in the dark theme is in `docs/screenshots/detail-dark.png`. The look is "The Specimen
+Sheet" (v6): a printer's specimen page — pale stock, ink text, a strip of "ka" in twelve scripts across the
+head of Home, every field set in mono, one press red (see `DESIGN.md`). No decorative labels: every line
+carries a field. The app follows the phone's light or dark setting, and the icon does not: a flat black
+microphone on a white tile in both.
 
-The recording shot is from the emulator, which has a virtual mic and a throwaway API key, so it
-shows the "no connection" state and a 1-minute debug cap instead of live text.
+The two recording shots come from a real recording driven on the emulator against a fake Gemini endpoint
+(`tools/vaarta-fakenet/`), so the log and the summary hold the text that endpoint returned. The bar shot
+also shows that the list stays readable while the mic is on.
 
 Captured from the current build on an API 34 emulator, seeded with `tools/fixtures/`. These are
 the real UI, not mockups. Regenerate with `tools/emu-check.sh` after any screen change.
@@ -200,6 +201,12 @@ Verified:
 
 - JVM unit tests: 15/15 green (`./gradlew testDebugUnitTest`).
 - Emulator pass over every screen: 0 crash lines, 0 app errors at `*:E` in logcat.
+- **End-to-end recording against a fake Gemini** (`tools/vaarta-fakenet/`, 2026-11-15): start a recording,
+  leave the live log, open a past meeting and Settings while the mic is on, stop from the recording bar.
+  The meeting saved with a 63,062-character Hindi transcript and the summary the fake endpoint returned;
+  both share sheets opened with the payloads the unit tests assert.
+- Recording-bar and palette tokens measured on the captured PNGs: the light bar is `Container` `#F6F7F8`
+  under an `Outline` `#6C7883` rule, the dark bar `#151C23` under `#7C8A94`, dark ground `#0F151B`.
 - Home screen on a Galaxy S25 Ultra: group sections render with per-group counts; collapsing a
   section hides its rows and keeps the count; expanding restores them.
 - 130% system font scale: group headers stay readable, nothing clips.
@@ -207,7 +214,7 @@ Verified:
 Not verified yet — this is the list that has to close before "testing is completed":
 
 - A real end-to-end transcription run on a phone with a live API key. The emulator has a virtual mic
-  and the fixtures carry a throwaway key, so the socket error path is the only one exercised so far.
+  and the fake endpoint replays canned finals, so the socket error path is the only one exercised there.
 - Socket-drop recovery against a real drop: the 100 ms block repeat at the seam, and the ~4x replay.
 - Process kill mid-recording (expected to lose that meeting — see Known limits).
 - Microphone quality and accuracy in a real room, on real Hinglish.
@@ -222,8 +229,9 @@ Not verified yet — this is the list that has to close before "testing is compl
    sideload-only (see the note in `app/build.gradle.kts`). Generate a real keystore, keep it out of
    the repo, and document it — otherwise every future build must stay debug-signed to update in
    place.
-3. **Keep the screenshots current.** `docs/screenshots/` was captured on build 3.5 with the Graphite & Orange look; re-run
-   `tools/emu-check.sh` and re-copy after any screen change (see [Screenshots](#screenshots)).
+3. **Keep the screenshots current.** `docs/screenshots/` was captured on "The Specimen Sheet" build
+   (v6, 2026-11-15); re-copy after any screen change — the recording shots come from
+   `tools/vaarta-fakenet/ui-test.sh` (see [Screenshots](#screenshots)).
 4. **Re-scan the history for secrets.** Nothing sensitive is in the tree today; the only key-shaped
    string is the throwaway `probe-key` in `tools/fixtures/prefs.xml`. Re-check before flipping.
 5. **Add CI.** No workflow exists yet. One job: `assembleDebug` plus `testDebugUnitTest`.

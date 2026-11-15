@@ -20,7 +20,8 @@ else
   scp -q "$D"/fixtures/* "$D"/emu-remote.sh laptop-wsl:/tmp/
   # stdin from /dev/null: adb reads stdin and would swallow a piped script
   ssh laptop-wsl 'bash /tmp/emu-remote.sh' </dev/null
-  scp -q "laptop-wsl:/tmp/emu-*" "$OUT"/
+  # two globs, not /tmp/emu-*: that one also matches the /tmp/emu-shots directory and scp errors on it
+  scp -q "laptop-wsl:/tmp/emu-*.png" "laptop-wsl:/tmp/emu-*.txt" "$OUT"/
 fi
 echo "crash lines: $(grep -c . "$OUT/emu-crash.txt" || true) · vaarta errors: $(grep -c . "$OUT/emu-errors.txt" || true)"
 ls "$OUT"

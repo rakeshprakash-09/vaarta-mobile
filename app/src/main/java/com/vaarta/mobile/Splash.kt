@@ -5,9 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,7 +43,7 @@ private fun noise(i: Int, k: Int): Float {
  * Perso-Arabic (Urdu, Kashmiri, Sindhi), Ol Chiki (Santali), Meetei Mayek (Manipuri).
  * Deliberately wider than the transcription picker: the splash is about India's languages.
  */
-private val SCRIPT_KA = listOf("क", "ক", "ਕ", "ક", "କ", "க", "క", "ಕ", "ക", "ک", "ᱠ", "ꯀ")
+internal val SCRIPT_KA = listOf("क", "ক", "ਕ", "ક", "କ", "க", "క", "ಕ", "ക", "ک", "ᱠ", "ꯀ")
 
 /** Cold-start splash: the name in the centre, on a field of one letter from each Indian script. */
 @Composable
@@ -51,7 +56,7 @@ fun Splash(onDone: () -> Unit) {
         onDone()
     }
     val ink = Ink
-    val orange = Orange
+    val mark = Accent
     Box(Modifier.fillMaxSize().background(Ground), contentAlignment = Alignment.Center) {
         BoxWithConstraints(Modifier.fillMaxSize().clearAndSetSemantics { }) {
             val cols = 5
@@ -71,21 +76,30 @@ fun Splash(onDone: () -> Unit) {
                 Box(Modifier.offset(cx - cell / 2, cy - cell / 2).size(cell), contentAlignment = Alignment.Center) {
                     Text(
                         SCRIPT_KA[i % SCRIPT_KA.size],   // reading order: 12 letters over 5 columns, so rows never line up
-                        color = (if (accent) orange else ink).copy(alpha = base * a),
+                        color = (if (accent) mark else ink).copy(alpha = base * a),
                         fontSize = (20 + noise(i, 6) * 24).sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
             }
         }
-        Text(
-            "Vaarta",
-            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 48.sp, letterSpacing = (-1).sp),
-            color = ink,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.graphicsLayer {
                 alpha = shown.value
                 translationY = (1f - shown.value) * 12.dp.toPx()
             },
-        )
+        ) {
+            Text(
+                "Vaarta",
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 48.sp, letterSpacing = (-1).sp),
+                color = ink,
+            )
+            // The head rule under the name, the way a specimen sheet rules off its title.
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(Modifier.width(104.dp), color = ink.copy(alpha = 0.45f))
+            Spacer(Modifier.height(3.dp))
+            HorizontalDivider(Modifier.width(104.dp), color = ink.copy(alpha = 0.45f))
+        }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -32,29 +33,32 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import kotlin.math.floor
 
-/* Graphite & Orange. Grey everywhere; orange only on what you can press (Record, Stop, Save, switches)
-   and on "Summary ready". Contrast, light / dark: Ink on Ground 16.9 / 15.4 · Muted 8.8 / 10.9 ·
-   Orange on Ground 5.6 / 10.9 · OnOrange on Orange 6.0 / 7.7. */
+/* "The Specimen Sheet". A printer's specimen page: pale stock, ink text, one press red and one second
+   ink, a script strip at the head, mono edition fields. Two voices: Mukta (Ek Type) sets the text in
+   Latin and Devanagari, Fragment Mono prints every field the edition carries.
+   Contrast, light / dark: Ink 14.2 / 15.2 · Muted 5.1 / 6.0 · press red 4.7 / 5.1 · second ink 5.6 / 7.6
+   · OnAccent on Accent 14.2 / 15.2. */
 data class Palette(
     val ground: Color, val container: Color, val containerHigh: Color,
     val ink: Color, val muted: Color, val rule: Color, val outline: Color,
-    val orange: Color, val onOrange: Color, val orangeSoft: Color, val onOrangeSoft: Color,
-    val danger: Color, val live: Color,
+    val accent: Color, val onAccent: Color, val accentSoft: Color, val onAccentSoft: Color,
+    val second: Color, val danger: Color, val live: Color,
 )
 
 private val Light = Palette(
-    ground = Color(0xFFF7F8F9), container = Color(0xFFECEEF0), containerHigh = Color(0xFFE2E2E6),
-    ink = Color(0xFF1B1C1E), muted = Color(0xFF45474A), rule = Color(0xFFE0E2E5), outline = Color(0xFF75777A),
-    orange = Color(0xFFA6470A), onOrange = Color(0xFFFFFFFF), orangeSoft = Color(0xFFFFDBC9), onOrangeSoft = Color(0xFF351000),
-    danger = Color(0xFFBA1A1A), live = Color(0xFFBA1A1A),
+    ground = Color(0xFFEDEEF0), container = Color(0xFFF6F7F8), containerHigh = Color(0xFFDFE2E5),
+    ink = Color(0xFF16202A), muted = Color(0xFF5B666F), rule = Color(0xFFC6C9CC), outline = Color(0xFF6C7883),
+    accent = Color(0xFF16202A), onAccent = Color(0xFFEDEEF0), accentSoft = Color(0xFFDFE2E5), onAccentSoft = Color(0xFF16202A),
+    second = Color(0xFF1F5FA8), danger = Color(0xFFC3331F), live = Color(0xFFC3331F),
 )
 
 private val Dark = Palette(
-    ground = Color(0xFF121314), container = Color(0xFF1E2022), containerHigh = Color(0xFF3A3C3F),
-    ink = Color(0xFFE3E3E5), muted = Color(0xFFC5C6C9), rule = Color(0xFF2E3033), outline = Color(0xFF8F9194),
-    orange = Color(0xFFFFB68A), onOrange = Color(0xFF552100), orangeSoft = Color(0xFF7A3000), onOrangeSoft = Color(0xFFFFDBC9),
-    danger = Color(0xFFFFB4AB), live = Color(0xFFFFB4AB),
+    ground = Color(0xFF0F151B), container = Color(0xFF151C23), containerHigh = Color(0xFF232C35),
+    ink = Color(0xFFE7EAEC), muted = Color(0xFF8B959C), rule = Color(0xFF2B343C), outline = Color(0xFF7C8A94),
+    accent = Color(0xFFE7EAEC), onAccent = Color(0xFF0F151B), accentSoft = Color(0xFF232C35), onAccentSoft = Color(0xFFE7EAEC),
+    second = Color(0xFF7FA9DE), danger = Color(0xFFE4593F), live = Color(0xFFE4593F),
 )
 
 private val LocalPalette = staticCompositionLocalOf { Light }
@@ -66,34 +70,59 @@ val Ink: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.ink
 val Muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
 val Rule: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.rule
 val Outline: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.outline
-val Orange: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.orange
-val OnOrange: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onOrange
+val Accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
+val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAccent
+val AccentSoft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accentSoft
+val OnAccentSoft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAccentSoft
+/** The second ink prints the entry numbers and the summary state. It is never on something you press. */
+val Second: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.second
+/** Press red: the edition line, section labels, the recording stamp, anything destructive. */
 val Danger: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.danger
-/** Recording dot. Red, not orange: orange means "press me", the dot means "mic is on". */
 val Live: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.live
 
-// Wix Madefor Text, one variable file (155 KB). Indic scripts fall back to the platform Noto faces.
-@OptIn(ExperimentalTextApi::class)
-private fun wix(w: Int) = Font(R.font.wix_madefor_text, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
-private val Sans = FontFamily(wix(400), wix(500), wix(600), wix(700))
+// Mukta (Ek Type, OFL, 422 KB) sets Latin and Devanagari text; Fragment Mono (OFL, 122 KB) prints the
+// edition fields. Other scripts fall back to the platform Noto faces, as the splash already does.
+private fun mukta() = Font(R.font.mukta_regular, FontWeight.Normal)
+private fun muktaBold() = Font(R.font.mukta_bold, FontWeight.Bold)
+private fun mono() = Font(R.font.fragment_mono, FontWeight.Normal)
+private val Sans = FontFamily(mukta(), muktaBold())
+private val Mono = FontFamily(mono())
+
+/** The machine's voice: the edition fields, tabular and letter-spaced. */
+val Machine = TextStyle(
+    fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp,
+    letterSpacing = 0.5.sp, fontFeatureSettings = "tnum",
+)
+
+/** The primary key: the only label the specimen shouts. */
+val MachineKey = TextStyle(
+    fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp,
+    letterSpacing = 0.8.sp,
+)
+
+/** The printed total: monumental tabular figures. */
+val MachineTotal = TextStyle(
+    fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 54.sp, lineHeight = 60.sp,
+    letterSpacing = (-0.5).sp, fontFeatureSettings = "tnum",
+)
 
 val VaartaTypography = Typography(
-    displayMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 56.sp, lineHeight = 62.sp, letterSpacing = (-1).sp, fontFeatureSettings = "tnum"),
-    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.3).sp),
-    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
-    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
+    displayMedium = MachineTotal,
+    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.4).sp),
+    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp),
+    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp),
     bodyLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 25.sp),
     bodyMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum"),
+    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 12.5.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.5.sp),
+    labelSmall = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
 )
 
 private fun scheme(p: Palette, dark: Boolean): ColorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-    primary = p.orange, onPrimary = p.onOrange,
-    primaryContainer = p.orangeSoft, onPrimaryContainer = p.onOrangeSoft,
-    secondary = p.ink, onSecondary = p.ground,
+    primary = p.accent, onPrimary = p.onAccent,
+    primaryContainer = p.accentSoft, onPrimaryContainer = p.onAccentSoft,
+    secondary = p.second, onSecondary = p.ground,
     secondaryContainer = p.containerHigh, onSecondaryContainer = p.ink,
     background = p.ground, onBackground = p.ink,
     surface = p.ground, onSurface = p.ink,
@@ -140,10 +169,12 @@ fun VaartaTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** Material "emphasized decelerate": things arrive fast and settle. Every entrance uses it. */
+/** Material "emphasized decelerate": things move fast and settle. Used for containers, never for ink. */
 val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 /** Material "emphasized accelerate", for exits. */
 val EmphasizedExit = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+/** The print head strikes twice: a two-step change, no curve. Ink and rules arrive this way. */
+val Steps = Easing { f -> floor(f * 2f) / 2f }
 
 /** Android "Remove animations" (animator scale 0): transitions cut, loops stop. Live level still moves; it's data. */
 @Composable

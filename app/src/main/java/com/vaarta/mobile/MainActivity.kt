@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -24,8 +25,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -36,6 +39,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -99,11 +103,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -112,6 +119,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -123,6 +131,7 @@ import java.text.BreakIterator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /** code, English label, native-script label. Native script is what Indian users scan for. */
@@ -211,7 +220,6 @@ private fun Root() {
     val stalled by RecorderService.stalled.collectAsState()
     val committed by RecorderService.liveText.collectAsState()
     val spoken by RecorderService.interim.collectAsState()
-    val live = listOf(committed.takeLast(5_000), spoken).filter { it.isNotBlank() }.joinToString("\n\n")
     val level by RecorderService.level.collectAsState()
 
     LaunchedEffect(recording) {
@@ -221,10 +229,11 @@ private fun Root() {
         }
     }
 
-    BackHandler(enabled = !recording && screen != Screen.Home) { screen = Screen.Home }
+    // Back returns to the list from anywhere, recording or not: the live log is a screen now, not a mode.
+    BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
 
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants[Manifest.permission.RECORD_AUDIO] == true) RecorderService.start(ctx)
+        if (grants[Manifest.permission.RECORD_AUDIO] == true) { RecorderService.start(ctx); screen = Screen.Record }
         else note = "Vaarta needs the microphone to record. Allow it in Settings › Apps › Vaarta."
     }
 
@@ -236,55 +245,92 @@ private fun Root() {
         }
         val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        if (granted) RecorderService.start(ctx) else
+        if (granted) { RecorderService.start(ctx); screen = Screen.Record } else
             perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
     }
 
-    val current: Screen = if (recording) Screen.Record else screen
+    val current: Screen = screen
     // Both the record FAB and the stop button sit bottom-centre, so recording grows out of / back into that point.
     val fromButton = TransformOrigin(0.5f, 0.9f)
 
-    AnimatedContent(
-        targetState = current,
-        transitionSpec = {
-            if (!motion) EnterTransition.None togetherWith ExitTransition.None
-            else when {
-                targetState is Screen.Record ->
-                    (scaleIn(tween(380, easing = Emphasized), initialScale = 0.6f, transformOrigin = fromButton) + fadeIn(tween(220))) togetherWith
-                        fadeOut(tween(140))
-                initialState is Screen.Record ->
-                    fadeIn(tween(240, delayMillis = 60)) togetherWith
-                        (scaleOut(tween(240), targetScale = 0.6f, transformOrigin = fromButton) + fadeOut(tween(200)))
-                targetState is Screen.Detail || targetState is Screen.Settings ->
-                    (slideInHorizontally(tween(320, easing = Emphasized)) { w -> w / 6 } + fadeIn(tween(240))) togetherWith
-                        (slideOutHorizontally(tween(320, easing = Emphasized)) { w -> -w / 12 } + fadeOut(tween(160)))
-                else ->
-                    (slideInHorizontally(tween(320, easing = Emphasized)) { w -> -w / 12 } + fadeIn(tween(240))) togetherWith
-                        (slideOutHorizontally(tween(260)) { w -> w / 6 } + fadeOut(tween(160)))
+    // ponytail: each screen keeps its own nav-bar inset, so a recording visit to Settings leaves a small
+    // gap above the bar. Unify the inset if it grates; the bar is the one place Stop must stay reachable.
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            AnimatedContent(
+                targetState = current,
+                transitionSpec = {
+                    if (!motion) EnterTransition.None togetherWith ExitTransition.None
+                    else when {
+                        targetState is Screen.Record ->
+                            (scaleIn(tween(380, easing = Emphasized), initialScale = 0.6f, transformOrigin = fromButton) + fadeIn(tween(220))) togetherWith
+                                fadeOut(tween(140))
+                        initialState is Screen.Record ->
+                            fadeIn(tween(240, delayMillis = 60)) togetherWith
+                                (scaleOut(tween(240), targetScale = 0.6f, transformOrigin = fromButton) + fadeOut(tween(200)))
+                        targetState is Screen.Detail || targetState is Screen.Settings ->
+                            (slideInHorizontally(tween(320, easing = Emphasized)) { w -> w / 6 } + fadeIn(tween(240))) togetherWith
+                                (slideOutHorizontally(tween(320, easing = Emphasized)) { w -> -w / 12 } + fadeOut(tween(160)))
+                        else ->
+                            (slideInHorizontally(tween(320, easing = Emphasized)) { w -> -w / 12 } + fadeIn(tween(240))) togetherWith
+                                (slideOutHorizontally(tween(260)) { w -> w / 6 } + fadeOut(tween(160)))
+                    }
+                },
+                label = "screen",
+            ) { target ->
+                when (target) {
+                    Screen.Record -> RecordScreen(elapsed, status, committed.takeLast(5_000), spoken, level, motion, stalled, onStop = { RecorderService.stop(ctx) })
+                    Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onSaved = { screen = Screen.Home; note = "" })
+                    Screen.Home -> meetings?.let { loaded -> HomeScreen(
+                        meetings = loaded,
+                        groups = groups,
+                        filter = filter,
+                        note = note,
+                        status = status,
+                        recording = recording,
+                        onFilter = { filter = it },
+                        onChanged = { refresh() },
+                        onOpen = { screen = Screen.Detail(it) },
+                        onSettings = { screen = Screen.Settings },
+                        onRecord = { startRecording() },
+                    ) }
+                    is Screen.Detail -> DetailScreen(
+                        id = target.id,
+                        onBack = { screen = Screen.Home; refresh() },
+                        onChanged = { refresh() },
+                    )
+                }
             }
-        },
-        label = "screen",
-    ) { target ->
-        when (target) {
-            Screen.Record -> RecordScreen(elapsed, status, live, level, motion, stalled, onStop = { RecorderService.stop(ctx) })
-            Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onSaved = { screen = Screen.Home; note = "" })
-            Screen.Home -> meetings?.let { loaded -> HomeScreen(
-                meetings = loaded,
-                groups = groups,
-                filter = filter,
-                note = note,
-                status = status,
-                onFilter = { filter = it },
-                onChanged = { refresh() },
-                onOpen = { screen = Screen.Detail(it) },
-                onSettings = { screen = Screen.Settings },
-                onRecord = { startRecording() },
-            ) }
-            is Screen.Detail -> DetailScreen(
-                id = target.id,
-                onBack = { screen = Screen.Home; refresh() },
-                onChanged = { refresh() },
-            )
+        }
+        if (recording && current !is Screen.Record) RecordingBar(elapsed, status, onOpen = { screen = Screen.Record })
+    }
+}
+
+/** While a recording runs this bar rides under every screen but the live log itself. Tap it for the
+ *  log, or press STOP here: the one control that must never be out of reach. */
+@Composable
+private fun RecordingBar(elapsed: Int, status: String, onOpen: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxWidth().background(Container).navigationBarsPadding()) {
+        HorizontalDivider(color = Outline)
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen)
+                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(Live))
+            Spacer(Modifier.width(9.dp))
+            Text("RECORDING", style = Machine, color = Live)
+            Spacer(Modifier.width(12.dp))
+            Text(fmtDur(elapsed), style = Machine, color = Ink)
+            if (status.isNotBlank() && status != "Recording…") {
+                Spacer(Modifier.width(12.dp))
+                Text(status, style = Machine, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            } else Spacer(Modifier.weight(1f))
+            TextButton(
+                onClick = { RecorderService.stop(ctx) },
+                modifier = Modifier.semantics { contentDescription = "Stop recording" },
+            ) { Text("STOP", style = MachineKey, color = Ink) }
         }
     }
 }
@@ -298,6 +344,7 @@ private fun HomeScreen(
     filter: String,
     note: String,
     status: String,
+    recording: Boolean,
     onFilter: (String) -> Unit,
     onChanged: () -> Unit,
     onOpen: (String) -> Unit,
@@ -328,13 +375,14 @@ private fun HomeScreen(
         containerColor = Ground,
         floatingActionButtonPosition = androidx.compose.material3.FabPosition.Center,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            // Nothing to press while a recording runs: the bar at the foot of the screen carries STOP.
+            if (!recording) ExtendedFloatingActionButton(
                 onClick = onRecord,
-                icon = { Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(24.dp)) },
-                text = { Text("Record", style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp)) },
-                shape = RoundedCornerShape(30.dp),
-                containerColor = Orange,
-                contentColor = OnOrange,
+                icon = { Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(22.dp)) },
+                text = { Text("RECORD", style = MachineKey) },
+                shape = RoundedCornerShape(14.dp),
+                containerColor = Accent,
+                contentColor = OnAccent,
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
                 modifier = Modifier.padding(bottom = 20.dp).height(60.dp)
                     .graphicsLayer { alpha = rise.value; translationY = (1f - rise.value) * 24.dp.toPx() }
@@ -352,12 +400,16 @@ private fun HomeScreen(
                 Text("Vaarta", style = MaterialTheme.typography.headlineMedium, color = Ink, modifier = Modifier.weight(1f))
                 IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = Muted) }
             }
+            // The script strip: the one thing this app does that no other does, in every script it writes.
+            ScriptStrip()
             if (meetings.isNotEmpty()) {
-                Text(
-                    "${meetings.size} meeting${if (meetings.size == 1) "" else "s"} · ${fmtDur(meetings.sumOf { it.durationSec })} recorded",
-                    style = MaterialTheme.typography.bodyMedium, color = Muted,
-                    modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("${meetings.size} RECORDING${if (meetings.size == 1) "" else "S"}", style = Machine, color = Ink)
+                    Text(fmtDur(meetings.sumOf { it.durationSec }), style = Machine, color = Ink)
+                }
             }
             if (groups.isNotEmpty()) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -397,7 +449,7 @@ private fun HomeScreen(
                             if (!isCollapsed) {
                                 val first = n; n += list.size
                                 itemsIndexed(list, key = { _, m -> m.id }) { i, m ->
-                                    MeetingRow(m, order = first + i, arrive = arriving) { onOpen(m.id) }
+                                    MeetingRow(m, index = first + i + 1, order = first + i, arrive = arriving) { onOpen(m.id) }
                                 }
                             }
                         }
@@ -405,6 +457,22 @@ private fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+/** The script strip: "ka" in each of India's 12 scripts, the way a specimen sheet shows its cuts.
+ *  The platform Noto faces carry the scripts the two bundled fonts do not, as the splash does too. */
+@Composable
+private fun ScriptStrip() {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        HorizontalDivider(color = Rule)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SCRIPT_KA.forEach { Text(it, fontSize = 19.sp, color = Ink) }
+        }
+        HorizontalDivider(color = Rule)
     }
 }
 
@@ -420,22 +488,25 @@ internal fun groupSections(meetings: List<Meeting>, groups: List<String>): List<
     return named.map { it to by.getValue(it) } + listOfNotNull(by[""]?.let { "" to it })
 }
 
-/** Section header: whole row toggles, so the tap target is the width of the list. */
+/** Section header: whole row toggles, so the tap target is the width of the list. The rule above it
+ *  is the log's heavier section rule, not a row rule. */
 @Composable
 private fun GroupHeader(label: String, count: Int, collapsed: Boolean, onToggle: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle)
-            .padding(start = 16.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.weight(1f))
-        Text("$count", style = MaterialTheme.typography.labelSmall, color = Muted)
-        Spacer(Modifier.width(6.dp))
-        Icon(
-            if (collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-            if (collapsed) "Expand $label" else "Collapse $label",
-            tint = Muted, modifier = Modifier.size(18.dp),
-        )
+    Column(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
+        HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), color = Outline)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.weight(1f))
+            Text("$count", style = MaterialTheme.typography.labelMedium, color = Muted)
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                if (collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                if (collapsed) "Expand $label" else "Collapse $label",
+                tint = Muted, modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
@@ -444,14 +515,14 @@ private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(
         selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        label = { Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium), maxLines = 1) },
+        shape = RoundedCornerShape(6.dp),
+        label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
         leadingIcon = if (selected) {
             { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
         } else null,
         colors = FilterChipDefaults.filterChipColors(
             labelColor = Muted,
-            selectedContainerColor = ContainerHigh, selectedLabelColor = Ink, selectedLeadingIconColor = Ink,
+            selectedContainerColor = AccentSoft, selectedLabelColor = OnAccentSoft, selectedLeadingIconColor = OnAccentSoft,
         ),
         border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = Outline),
     )
@@ -535,55 +606,71 @@ private fun EmptyHome() {
 private fun Banner(text: String) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp)).background(ContainerHigh).padding(horizontal = 14.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(8.dp)).background(Container)
+            .border(1.dp, Outline, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
     ) { Text(text, style = MaterialTheme.typography.bodyMedium, color = Ink) }
 }
 
-/** A meeting row. [order] staggers the slide-in when Home first shows; [arrive] is false after that. */
+/** A meeting row: the log's own sign. Entry number in the margin, language mark, title and snippet,
+ *  the printed amount (the length) in the right-hand column, one rule under it. [order] staggers the
+ *  print when Home first shows; [arrive] is false after that. */
 @Composable
-private fun MeetingRow(m: Meeting, order: Int = 0, arrive: Boolean = false, onClick: () -> Unit) {
+private fun MeetingRow(m: Meeting, index: Int, order: Int = 0, arrive: Boolean = false, onClick: () -> Unit) {
+    // The print head: two steps, no curve. Rows arrive one after another, 40 ms apart.
     val a = remember { Animatable(if (arrive) 0f else 1f) }
     LaunchedEffect(Unit) {
-        if (a.value < 1f) { delay(40L * order.coerceAtMost(8)); a.animateTo(1f, tween(400, easing = Emphasized)) }
+        if (a.value < 1f) { delay(40L * order.coerceAtMost(8)); a.animateTo(1f, tween(180, easing = Steps)) }
     }
-    Row(
-        Modifier.fillMaxWidth()
-            .graphicsLayer { alpha = a.value; translationX = (a.value - 1f) * 14.dp.toPx() }
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(ContainerHigh), contentAlignment = Alignment.Center) {
-            if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), null, tint = Ink, modifier = Modifier.size(18.dp))
-            else Text(langGlyph(m.lang), style = MaterialTheme.typography.titleMedium, color = Ink)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            val empty = m.transcript.isBlank() && m.summary.isBlank()
-            val snippet = headlineOf(m)
-            Text(
-                m.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (empty) Muted else Ink,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            if (snippet.isNotBlank() && snippet != m.title) {
-                Spacer(Modifier.height(3.dp))
+    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 5.dp.toPx() }) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick)
+                .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            // The entry number sits on the marker's centre line, at any font scale.
+            Box(Modifier.width(32.dp).height(40.dp), contentAlignment = Alignment.CenterStart) {
+                Text("%03d".format(index), style = MaterialTheme.typography.labelSmall, color = Second)
+            }
+            Box(Modifier.size(40.dp).border(1.dp, Rule, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), null, tint = Ink, modifier = Modifier.size(18.dp))
+                else Text(langGlyph(m.lang), style = MaterialTheme.typography.titleMedium, color = Ink)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                val empty = m.transcript.isBlank() && m.summary.isBlank()
+                val snippet = headlineOf(m)
                 Text(
-                    snippet,
-                    style = MaterialTheme.typography.bodySmall, color = Muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    m.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (empty) Muted else Ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
+                if (snippet.isNotBlank() && snippet != m.title) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        snippet,
+                        style = MaterialTheme.typography.bodySmall, color = Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                // The section header already names the group: one compact date stamp on the left,
+                // the state stamp pinned right so neither one wraps.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stampOf(m.createdAt), style = MaterialTheme.typography.labelSmall, color = Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    if (m.summary.isNotBlank()) Text(
+                        "SUMMARY READY", style = MaterialTheme.typography.labelSmall, color = Second, maxLines = 1,
+                    )
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            // The section header already names the group, so the meta line is time and summary state.
-            Row {
-                Text(stampOf(m.createdAt), style = MaterialTheme.typography.labelSmall, color = Muted)
-                if (m.summary.isNotBlank()) Text("  ·  Summary ready", style = MaterialTheme.typography.labelSmall, color = Orange)
-            }
+            Spacer(Modifier.width(12.dp))
+            // Lengths line up in one right-hand column, so a long meeting is easy to spot.
+            Text(fmtDur(m.durationSec), style = MaterialTheme.typography.labelSmall, color = Muted, modifier = Modifier.padding(top = 2.dp))
         }
-        Spacer(Modifier.width(12.dp))
-        // Lengths line up in one right-hand column, so a long meeting is easy to spot.
-        Text(fmtDur(m.durationSec), style = MaterialTheme.typography.labelSmall, color = Muted, modifier = Modifier.padding(top = 2.dp))
+        HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp), color = Rule)
     }
 }
 
@@ -610,7 +697,7 @@ private fun TextPromptDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onDone(v.trim()) }, enabled = v.isNotBlank()) { Text("Save", color = Orange) }
+            TextButton(onClick = { onDone(v.trim()) }, enabled = v.isNotBlank()) { Text("Save", color = Accent) }
         },
         dismissButton = { TextButton(onCancel) { Text("Cancel", color = Muted) } },
     )
@@ -658,7 +745,7 @@ private fun GroupOption(label: String, selected: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.weight(1f))
-        if (selected) Icon(Icons.Default.Check, "Selected", tint = Orange, modifier = Modifier.size(20.dp))
+        if (selected) Icon(Icons.Default.Check, "Selected", tint = Accent, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -668,13 +755,13 @@ private fun RoundAction(icon: Int, label: String, onClick: () -> Unit, halo: Flo
     Box(contentAlignment = Alignment.Center) {
         if (halo > 0f) {
             // soft orange ring = live mic level; it only exists while recording
-            Box(Modifier.size(76.dp).scale(1f + halo).clip(CircleShape).background(Orange.copy(alpha = 0.22f)))
+            Box(Modifier.size(76.dp).scale(1f + halo).clip(CircleShape).background(Accent.copy(alpha = 0.22f)))
         }
         FloatingActionButton(
             onClick = onClick,
             shape = CircleShape,
-            containerColor = Orange,
-            contentColor = OnOrange,
+            containerColor = Accent,
+            contentColor = OnAccent,
             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
             modifier = Modifier.size(72.dp).semantics { contentDescription = label },
         ) { Icon(painterResource(icon), null, Modifier.size(28.dp)) }
@@ -684,7 +771,7 @@ private fun RoundAction(icon: Int, label: String, onClick: () -> Unit, halo: Flo
 /* ───────────────────────────── recording ───────────────────────────── */
 
 @Composable
-private fun RecordScreen(elapsed: Int, status: String, live: String, level: Float, motion: Boolean, stalled: Boolean, onStop: () -> Unit) {
+private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken: String, level: Float, motion: Boolean, stalled: Boolean, onStop: () -> Unit) {
     val pulse = if (motion) rememberInfiniteTransition(label = "rec").animateFloat(
         1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot",
     ).value else 1f
@@ -694,17 +781,19 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
         if (motion) spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow) else tween(0),
         label = "halo",
     )
+    // The log prints paragraph by paragraph; the numbers are the machine's, not the speaker's.
+    val entries = remember(committed) { committed.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() } }
     val scroll = rememberScrollState()
-    LaunchedEffect(live) { if (live.isNotBlank()) scroll.animateScrollTo(scroll.maxValue) }
+    LaunchedEffect(entries.size, spoken) { if (entries.isNotEmpty() || spoken.isNotBlank()) scroll.animateScrollTo(scroll.maxValue) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Red dot, not orange: orange means "press me"; the dot means "the mic is on"
+            // Stamp red, not the accent: the accent means "press me"; the dot means "the mic is on"
             Box(Modifier.size(10.dp).alpha(pulse).clip(CircleShape).background(Live))
             Spacer(Modifier.width(8.dp))
-            Text("Recording", style = MaterialTheme.typography.labelMedium, color = Live)
+            Text("RECORDING", style = Machine, color = Live)
             Spacer(Modifier.weight(1f))
-            if (status.isNotBlank() && status != "Recording…") Text(status, style = MaterialTheme.typography.labelSmall, color = Muted)
+            if (status.isNotBlank() && status != "Recording…") Text(status, style = Machine, color = Muted)
         }
         if (stalled) Row(
             Modifier.fillMaxWidth().background(Danger.copy(alpha = 0.10f))
@@ -715,21 +804,38 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
                 style = MaterialTheme.typography.bodySmall, color = Danger,
             )
         }
-        Text(
-            fmtDur(elapsed),
-            style = MaterialTheme.typography.displayMedium, color = Ink,
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Elapsed $elapsed seconds" },
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        Waveform(amp, motion)
-        HorizontalDivider(Modifier.padding(top = 16.dp), color = Rule)
-
-        SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 20.dp)) {
+        // The printed total. Its size follows the page, so it never runs off at 1.3x or 2x type.
+        val stamp = fmtDur(elapsed)
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            val size = min(54f, (maxWidth.value - 8f) / (0.62f * stamp.length * fontScale))
             Text(
-                live.ifBlank { "Listening… Speak normally. Words appear here as you talk." },
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (live.isBlank()) Muted else Ink,
+                stamp,
+                style = MaterialTheme.typography.displayMedium.copy(fontSize = size.sp, lineHeight = (size * 1.1f).sp),
+                color = Ink,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Elapsed $elapsed seconds" },
+                textAlign = TextAlign.Center,
+            )
+        }
+        HorizontalDivider(Modifier.padding(top = 10.dp, start = 20.dp, end = 20.dp), color = Outline)
+        Spacer(Modifier.height(10.dp))
+        Waveform(amp, motion)
+        HorizontalDivider(Modifier.padding(top = 12.dp), color = Outline)
+
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 8.dp)) {
+            if (entries.isEmpty() && spoken.isBlank()) Text(
+                "Listening… Speak normally. Words appear here as you talk.",
+                style = MaterialTheme.typography.bodyLarge, color = Muted,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+            entries.forEachIndexed { i, text ->
+                LogEntry(text = text, print = i == entries.lastIndex, motion = motion)
+            }
+            // Speech the machine has heard but not yet printed.
+            if (spoken.isNotBlank()) Text(
+                spoken,
+                style = MaterialTheme.typography.bodyLarge, color = Muted,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
             )
         }
 
@@ -737,9 +843,32 @@ private fun RecordScreen(elapsed: Int, status: String, live: String, level: Floa
             RoundAction(icon = R.drawable.ic_stop, label = "Stop and transcribe", onClick = onStop, halo = halo)
             Spacer(Modifier.height(12.dp))
             Text("Stop & transcribe", style = MaterialTheme.typography.labelLarge, color = Ink)
-            Text("Keeps recording if you leave the app", style = MaterialTheme.typography.bodySmall, color = Muted)
-            Text("Stops by itself at ${RecorderService.MAX_SEC / 3600} h", style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text("Keeps recording if you leave the app", style = Machine, color = Muted, modifier = Modifier.padding(top = 4.dp))
+            Text("Stops by itself at ${RecorderService.MAX_SEC / 3600} h", style = Machine, color = Muted)
         }
+    }
+}
+
+/** One entry: the number in the margin when there is one, the words, a rule under them. A new entry prints
+ *  — two steps, no curve — and never animates again.
+ *  The transcript passes a number and the live log does not: a saved transcript is a fixed record, so its
+ *  numbers do not move. The log is still being written, and there a number would only count the display
+ *  order and change under the reader. */
+@Composable
+private fun LogEntry(text: String, print: Boolean, motion: Boolean, inset: Dp = 20.dp, number: Int? = null) {
+    val a = remember { Animatable(if (print && motion) 0f else 1f) }
+    LaunchedEffect(Unit) { if (a.value < 1f) a.animateTo(1f, tween(220, easing = Steps)) }
+    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 4.dp.toPx() }) {
+        Row(Modifier.fillMaxWidth().padding(start = inset, end = inset, top = 10.dp, bottom = 10.dp)) {
+            if (number != null) Text(
+                "%02d".format(number), style = MaterialTheme.typography.labelSmall, color = Muted,
+                modifier = Modifier.width(32.dp).padding(top = 4.dp),
+            )
+            SelectionContainer(Modifier.weight(1f)) {
+                Text(text, style = MaterialTheme.typography.bodyLarge, color = Ink)
+            }
+        }
+        HorizontalDivider(Modifier.padding(start = inset, end = inset), color = Rule)
     }
 }
 
@@ -758,7 +887,7 @@ private fun Waveform(amp: Float, motion: Boolean) {
                 if (motion) spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow) else tween(0),
                 label = "bar$i",
             )
-            Box(Modifier.width(4.dp).height(56.dp * h).clip(RoundedCornerShape(2.dp)).background(Orange.copy(alpha = 0.35f + 0.65f * f)))
+            Box(Modifier.width(4.dp).height(56.dp * h).clip(RoundedCornerShape(2.dp)).background(Accent.copy(alpha = 0.35f + 0.65f * f)))
         }
     }
 }
@@ -769,6 +898,7 @@ private fun Waveform(amp: Float, motion: Boolean) {
 @Composable
 private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) {
     val ctx = LocalContext.current
+    val motion = motionOn()
     val scope = rememberCoroutineScope()
     var m by remember { mutableStateOf(Store.get(ctx, id)) }
     var busy by remember { mutableStateOf(false) }
@@ -776,7 +906,7 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
     var confirmDelete by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    var showTranscript by rememberSaveable(id) { mutableStateOf(true) }
+    var showTranscript by rememberSaveable(id) { mutableStateOf(false) }
     var groups by remember { mutableStateOf(Store.groups(ctx)) }
 
     if (confirmDelete) {
@@ -807,8 +937,9 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         m?.let {
+                            // One field, one place: the stamp here, the language and length on the plate line.
                             Text(
-                                "${dayStamp(it.createdAt)}  ·  ${fmtDur(it.durationSec)}  ·  ${langNative(it.lang)}",
+                                stampOf(it.createdAt),
                                 style = MaterialTheme.typography.labelSmall, color = Muted,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
@@ -819,20 +950,12 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 actions = {
                     IconButton(onClick = { renaming = true }) { Icon(Icons.Default.Edit, "Rename", tint = Ink) }
                     IconButton(onClick = {
+                        // Summary, next steps and open points only. The transcript has its own button.
                         m?.let {
-                            val body = buildString {
-                                appendLine(dayStamp(it.createdAt))
-                                if (it.summary.isNotBlank()) { appendLine(); appendLine(it.summary) }
-                                appendLine(); appendLine(it.transcript)
-                            }
-                            ctx.startActivity(
-                                Intent.createChooser(
-                                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body),
-                                    "Share meeting",
-                                )
-                            )
+                            if (it.summary.isBlank()) err = "No summary yet — nothing to share. Summarise this meeting first."
+                            else share(ctx, "Share summary", summaryText(it))
                         }
-                    }) { Icon(Icons.Default.Share, "Share", tint = Ink) }
+                    }) { Icon(Icons.Default.Share, "Share summary", tint = Ink) }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete", tint = Muted) }
                 },
             )
@@ -851,13 +974,13 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
             Spacer(Modifier.height(8.dp))
             // Material assist chip: the group, tap to change it
             Row(
-                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Outline, RoundedCornerShape(10.dp))
+                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Outline, RoundedCornerShape(6.dp))
                     .clickable { picking = true }.padding(start = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     if (cur.group.isBlank()) "Add to a group" else cur.group,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelMedium,
                     color = if (cur.group.isBlank()) Muted else Ink,
                 )
                 Spacer(Modifier.width(4.dp))
@@ -892,13 +1015,19 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
 
             when {
                 cur.summary.isNotBlank() -> Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container).padding(18.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container)
+                        .border(1.dp, Outline, RoundedCornerShape(8.dp)).padding(18.dp),
                 ) {
                     val opensWithHeading = remember(cur.summary) {
                         cur.summary.lines().firstOrNull { it.isNotBlank() }?.let { isHeading(it.trim()) } ?: false
                     }
-                    if (!opensWithHeading) SectionLabel("Summary", Ink)
+                    if (!opensWithHeading) SectionLabel("Summary", Danger)
                     SelectionContainer { SummaryBody(cur.summary) }
+                    // The double rule that closes the summary panel.
+                    Spacer(Modifier.height(18.dp))
+                    HorizontalDivider(color = Outline)
+                    Spacer(Modifier.height(3.dp))
+                    HorizontalDivider(color = Outline)
                 }
                 cur.transcript.isNotBlank() -> FilledTonalButton(onClick = {
                     busy = true; err = ""
@@ -917,19 +1046,34 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 Modifier.fillMaxWidth().clickable { showTranscript = !showTranscript },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f)) { SectionLabel("Transcript", Muted) }
+                Box(Modifier.weight(1f)) { SectionLabel("Transcript", Ink) }
+                if (cur.transcript.isNotBlank()) IconButton(onClick = {
+                    share(ctx, "Share transcript", transcriptText(cur))
+                }) { Icon(Icons.Default.Share, "Share transcript", tint = Muted, modifier = Modifier.size(20.dp)) }
                 Icon(
                     if (showTranscript) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     if (showTranscript) "Minimise transcript" else "View transcript",
                     tint = Muted,
                 )
             }
-            if (showTranscript) SelectionContainer {
-                Text(
-                    cur.transcript.ifBlank { "No speech was detected in this recording." },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (cur.transcript.isBlank()) Muted else Ink,
-                )
+            // The record itself: the same entries the machine printed while people talked.
+            AnimatedVisibility(
+                visible = showTranscript,
+                enter = expandVertically(tween(if (motion) 220 else 0)) + fadeIn(tween(if (motion) 220 else 0)),
+                exit = shrinkVertically(tween(if (motion) 160 else 0)) + fadeOut(tween(if (motion) 120 else 0)),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    val paras = remember(cur.transcript) {
+                        cur.transcript.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
+                    }
+                    if (paras.isEmpty()) Text(
+                        "No speech was detected in this recording.",
+                        style = MaterialTheme.typography.bodyLarge, color = Muted,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    ) else paras.forEachIndexed { i, t ->
+                        LogEntry(text = t, print = false, motion = false, inset = 0.dp, number = i + 1)
+                    }
+                }
             }
             Spacer(Modifier.height(48.dp))
         }
@@ -967,12 +1111,12 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                 onClick = { Store.setApiKey(ctx, key); Store.setLang(ctx, lang); Store.setOutLang(ctx, outLang); onSaved() },
                 enabled = key.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
-                shape = RoundedCornerShape(26.dp),
-            ) { Text("Save", style = MaterialTheme.typography.labelLarge) }
+                shape = RoundedCornerShape(14.dp),
+            ) { Text("Save", style = MachineKey) }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            SectionLabel("Gemini API key", Ink)
+            SectionLabel("Gemini API key", Danger)
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it },
@@ -991,9 +1135,10 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             )
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("Spoken language", Ink)
+            SectionLabel("Spoken language", Danger)
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container)
+                    .border(1.dp, Outline, RoundedCornerShape(8.dp))
                     .clickable { expandLang = !expandLang }.padding(horizontal = 16.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1008,7 +1153,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(top = 6.dp),
             )
             if (expandLang) {
-                Column(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Container)) {
+                Column(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).background(Container)) {
                     LazyColumn(Modifier.height(300.dp).fillMaxWidth()) {
                         items(LANGS) { (code, english, native) ->
                             Row(
@@ -1017,7 +1162,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                             ) {
                                 Text(native, style = MaterialTheme.typography.titleMedium, color = Ink, modifier = Modifier.width(120.dp))
                                 Text(english, style = MaterialTheme.typography.bodyMedium, color = Muted, modifier = Modifier.weight(1f))
-                                if (code == lang) Icon(Icons.Default.Check, "Selected", tint = Orange, modifier = Modifier.size(20.dp))
+                                if (code == lang) Icon(Icons.Default.Check, "Selected", tint = Accent, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -1025,15 +1170,15 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             }
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("Transcript and summary language", Ink)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container).padding(4.dp)) {
+            SectionLabel("Transcript and summary language", Danger)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container).padding(4.dp)) {
                 listOf("meeting" to "Meeting language", "english" to "English").forEach { (id, label) ->
                     val on = outLang == id
                     Text(
                         label, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) OnOrange else Ink, textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                            .background(if (on) Orange else Color.Transparent)
+                        color = if (on) OnAccent else Ink, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                            .background(if (on) Accent else Color.Transparent)
                             .clickable { outLang = id }
                             .padding(vertical = 11.dp),
                     )
@@ -1045,15 +1190,15 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             )
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("Theme", Ink)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Container).padding(4.dp)) {
+            SectionLabel("Theme", Danger)
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container).padding(4.dp)) {
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, label) ->
                     val on = themeMode == id
                     Text(
                         label, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) OnOrange else Ink, textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                            .background(if (on) Orange else Color.Transparent)
+                        color = if (on) OnAccent else Ink, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                            .background(if (on) Accent else Color.Transparent)
                             .clickable { themeMode = id; Store.setTheme(ctx, id) }
                             .padding(vertical = 11.dp),
                     )
@@ -1061,7 +1206,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             }
 
             Spacer(Modifier.height(32.dp))
-            SectionLabel("Privacy", Ink)
+            SectionLabel("Privacy", Danger)
             Text(
                 "Audio streams to Google Gemini live while you record (Gemini 3.5 Transcribe, 13 Indian languages + English, auto-detect). Summaries use Gemini 3.8 Flash. Meetings are stored only on this phone.",
                 style = MaterialTheme.typography.bodySmall, color = Muted,
@@ -1082,19 +1227,19 @@ private fun SummaryBody(raw: String) {
             val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")
             when {
                 isBullet -> Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.padding(top = 10.dp).size(5.dp).clip(CircleShape).background(Orange))
+                    Box(Modifier.padding(top = 10.dp).size(5.dp).clip(CircleShape).background(Accent))
                     Spacer(Modifier.width(10.dp))
                     Text(cleanMd(line.drop(2)), style = MaterialTheme.typography.bodyLarge, color = Ink)
                 }
                 line.startsWith("# ") -> Text(   // topic header, multi-topic meetings only
                     cleanMd(line),
-                    style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium, color = Ink,
                     modifier = Modifier.padding(top = 16.dp),
                 )
                 isHeading(line) -> Text(
-                    cleanMd(line),
-                    style = MaterialTheme.typography.labelMedium, color = Ink, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 8.dp),
+                    cleanMd(line).uppercase(Locale.ROOT),
+                    style = MaterialTheme.typography.labelMedium, color = Danger,
+                    modifier = Modifier.padding(top = 10.dp),
                 )
                 else -> Text(cleanMd(line), style = MaterialTheme.typography.bodyLarge, color = Ink)
             }
@@ -1120,8 +1265,38 @@ private fun headlineOf(m: Meeting): String {
 
 private fun fmtDur(s: Int): String = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 
+/* ── sharing ──
+ * Two sheets, never one: the summary carries Summary, next steps and open points; the transcript
+ * is the raw record and goes only through its own button. */
+
+/** The summary alone. The date line says which meeting this is. */
+internal fun summaryText(m: Meeting) = buildString {
+    appendLine("${m.title} · ${dayStamp(m.createdAt)}")
+    appendLine()
+    appendLine(m.summary.trim())
+}
+
+internal fun transcriptText(m: Meeting) = buildString {
+    appendLine("${m.title} · ${dayStamp(m.createdAt)}")
+    appendLine()
+    appendLine(m.transcript.trim())
+}
+
+private fun share(ctx: android.content.Context, label: String, body: String) {
+    ctx.startActivity(
+        Intent.createChooser(
+            Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, body.lineSequence().firstOrNull().orEmpty())
+                .putExtra(Intent.EXTRA_TEXT, body),
+            label,
+        )
+    )
+}
+
 private fun dayStamp(ts: Long): String =
     if (ts == 0L) "Meeting" else SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(ts))
 
-private fun stampOf(ts: Long): String = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(ts))
+/** The machine's date stamp: short and tabular, so it never pushes the state stamp off the line. */
+private fun stampOf(ts: Long): String =
+    if (ts == 0L) "MEETING" else SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(ts)).uppercase(Locale.ROOT)
 

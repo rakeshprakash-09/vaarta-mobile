@@ -14,5 +14,11 @@ captures/
 *.aab
 *.keystore
 *.jks
+.impeccable/
 
 .DS_Store
+
+# The fake Gemini kit: generated CA + throwaway APK stay local
+tools/vaarta-fakenet/cert.pem
+tools/vaarta-fakenet/key.pem
+tools/vaarta-fakenet/app-debug.apk

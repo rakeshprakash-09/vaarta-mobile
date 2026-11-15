@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive icon foreground: a microphone whose head holds lines of text (record, then read). Cream on orange, inside the 66dp safe zone. -->
+<!-- Adaptive icon foreground: a standard flat microphone in black, inside the 66dp safe zone so no
+     launcher mask clips it. Black on the white background: the icon follows no theme. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Head with three text lines cut out (evenOdd), so the lines also show in the monochrome icon. -->
-    <group android:pivotX="54" android:pivotY="52" android:scaleX="0.92" android:scaleY="0.92" android:translateY="2">
-        <path android:fillColor="#FFE7D9" android:fillType="evenOdd"
-            android:pathData="M41,36 A13,13 0 0 1 67,36 V50 A13,13 0 0 1 41,50 Z M49.25,35 H58.75 A2.25,2.25 0 0 1 58.75,39.5 H49.25 A2.25,2.25 0 0 1 49.25,35 Z M49.25,43 H58.75 A2.25,2.25 0 0 1 58.75,47.5 H49.25 A2.25,2.25 0 0 1 49.25,43 Z M49.25,51 H53.75 A2.25,2.25 0 0 1 53.75,55.5 H49.25 A2.25,2.25 0 0 1 49.25,51 Z" />
-        <path android:strokeColor="#FFE7D9" android:strokeWidth="5" android:strokeLineCap="round"
-            android:pathData="M33,48 A21,21 0 0 0 75,48 M54,69 V81 M45,82 H63" />
+    <group android:translateX="21" android:translateY="21" android:scaleX="2.75" android:scaleY="2.75">
+        <!-- capsule -->
+        <path android:fillColor="#000000"
+            android:pathData="M12,14a3,3 0 0 0,3 -3V5a3,3 0 0 0,-6 0v6a3,3 0 0 0,3 3z" />
+        <!-- yoke, stem and base -->
+        <path android:fillColor="#000000"
+            android:pathData="M17,11a5,5 0 0 1,-10 0H5a7,7 0 0 0,6 6.92V21h2v-3.08A7,7 0 0 0,19 11z" />
     </group>
 </vector>

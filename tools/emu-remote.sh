@@ -3,11 +3,17 @@
 . ~/opt/android-env.sh; A="adb -s emulator-5554"; P=com.vaarta.mobile
 shot() { sleep "${2:-3}"; $A exec-out screencap -p > /tmp/emu-$1.png; }
 # tap the centre of the first node whose text or content-desc matches $1 (survives layout changes)
+# uiautomator dump flakes ("UiAutomationService already registered"); retry, or the shot is of
+# whatever was on screen, not the screen the name claims.
 tapon() {
-  $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  local b; b=$($A shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
-  [ -z "$b" ] && { echo "tapon: '$1' not found" >&2; return 1; }
-  set -- $b; $A shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))
+  local b i
+  for i in 1 2 3; do
+    $A shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    b=$($A shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"\\[[0-9]+,[0-9]+\\]\\[[0-9]+,[0-9]+\\]\"" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+    [ -n "$b" ] && { set -- $b; $A shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); return 0; }
+    sleep 2
+  done
+  echo "tapon: '$1' not found" >&2; return 1
 }
 rm -f /tmp/emu-*.png
 # neutral status bar for README shots: 9:30, full battery, LTE, no notifications
@@ -34,6 +40,7 @@ $A shell am start -W -n $P/.MainActivity >/dev/null; shot 2-home
 tapon "Collapse Finance"; shot 2b-home-collapsed 2
 tapon "Expand Finance"; sleep 1
 tapon "Q3 revenue[^\"]*"; shot 3-detail
+tapon "View transcript"; shot 3a-transcript 2    # the record is collapsed by default
 tapon "Finance"; shot 3b-group-picker          # group picker from the detail page
 $A shell input keyevent KEYCODE_BACK; sleep 1
 $A shell input keyevent KEYCODE_BACK; sleep 1
@@ -51,6 +58,7 @@ $A shell settings put system font_scale 1.0
 $A shell cmd uimode night yes; sleep 2; demoon   # the theme switch restarts SystemUI's demo mode
 $A shell am force-stop $P; $A shell am start -W -n $P/.MainActivity >/dev/null; shot 7-home-dark
 tapon "Q3 revenue[^\"]*"; shot 8-detail-dark
+tapon "View transcript"; shot 8a-transcript-dark 2
 $A shell cmd uimode night no
 demo exit
 $A logcat -d -b crash > /tmp/emu-crash.txt

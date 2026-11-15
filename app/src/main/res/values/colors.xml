@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#A6470A</color>
-    <color name="vaarta_bg">#F7F8F9</color>
-    <!-- In-app logo: tile (Orange) and the letter on it. -->
-    <color name="mark">#A6470A</color>
-    <color name="on_mark">#FFE7D9</color>
+    <!-- The app icon is theme-independent: black mic on white, so the background is literal white. -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="vaarta_bg">#EDEEF0</color>
 </resources>
