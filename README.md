@@ -108,7 +108,9 @@ tools/emu-check.sh
 # -> /tmp/emu-shots/emu-crash.txt, emu-errors.txt
 ```
 
-It needs the debug APK — the fixtures are seeded with `run-as`, which a release build refuses. The
+It needs the debug APK — the fixtures are seeded with `run-as`, which a release build refuses. For the
+release build use `tools/emu-release.sh <apk>` instead: it installs, launches, taps Settings and
+reports crash lines, with no fixtures. The
 script expects a bootable AVD named `vaarta` reachable over SSH as `laptop-wsl`; read the header of
 `tools/emu-check.sh` and adjust it to your own host. The emulator mic is virtual, so real
 transcription still needs one pass on a phone.
@@ -208,6 +210,9 @@ the real UI, not mockups. Regenerate with `tools/emu-check.sh` after any screen 
 
 Verified:
 
+- **The signed 4.0 release APK installed and launched** on the API 34 emulator (2026-11-16): home and
+  Settings render, the gear tap works, 0 crash lines. No fixtures — a release build refuses `run-as`,
+  so that pass ran on an empty install. `tools/emu-release.sh` repeats it.
 - JVM unit tests: 24/24 green, 8 suites (`./gradlew testDebugUnitTest`, re-run 2026-11-16 on the release build).
 - Emulator pass over every screen: 0 crash lines, 0 app errors at `*:E` in logcat.
 - **End-to-end recording against a fake Gemini** (`tools/vaarta-fakenet/`, 2026-11-15): start a recording,
@@ -222,10 +227,8 @@ Verified:
 
 Not verified yet — this is the list that has to close before "testing is completed":
 
-- **The signed release APK has not been installed on a device.** It is signed, R8-shrunk and
-  non-debuggable as of 2026-11-16, but it has not been launched. The 4.0 key is new, so
-  `adb install -r` fails on a phone that holds a debug-signed build — uninstall first, which erases
-  that phone's recordings.
+- A launch on a real phone. The APK is verified on the emulator; the S25 Ultra holds a debug-signed
+  build, so `adb install -r` there fails until an uninstall, and that erases its recordings.
 - A real end-to-end transcription run on a phone with a live API key. The emulator has a virtual mic
   and the fake endpoint replays canned finals, so the socket error path is the only one exercised there.
 - Socket-drop recovery against a real drop: the 100 ms block repeat at the seam, and the ~4x replay.
