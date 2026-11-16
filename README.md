@@ -7,8 +7,9 @@ Built for Indian meetings: 2–8 people in a room, Hindi and English mixed freel
 phone calls and field visits. Languages are the default assumption here, not a feature: the picker
 leads with native script (हिन्दी, বাংলা, ಕನ್ನಡ, తెలుగు …).
 
-> **Status: pre-release, private.** The app runs and is installed on a test phone, but it has not
-> been through a release pass. Read [Testing status](#testing-status) for what is verified and
+> **Status: 4.0, first release to other users.** The release APK is signed with the Vaarta release key
+> and is ready to hand out — see [`docs/INSTALL.md`](docs/INSTALL.md) for the note that ships with it.
+> Read [Testing status](#testing-status) for what is verified and
 > [Before this repo goes public](#before-this-repo-goes-public) for what still blocks a public repo.
 
 ## How it works
@@ -76,8 +77,14 @@ export ANDROID_HOME=/path/to/android-sdk
 
 ./gradlew assembleDebug          # -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest      # JVM unit tests, no device needed
-./gradlew assembleRelease        # R8-shrunk, ~1 MB
+./gradlew assembleRelease        # R8-shrunk, signed -> app/build/outputs/apk/release/app-release.apk
 ```
+
+`assembleRelease` signs with the release keystore named in `keystore.properties` (gitignored; see
+`keystore.properties.example`). Without that file the APK comes out **unsigned**. The key is not in
+this repo on purpose — it lives at `~/.hermes/keys/vaarta-release.jks`, and every future release must
+use it, or an update cannot install over the last one. Debug builds use the standard debug key and
+are unaffected.
 
 ## Test
 
@@ -85,7 +92,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew testDebugUnitTest
 ```
 
-Seven suites, 22 tests, all on the JVM: `SpoolTest` (spool write/read and the drain offset),
+Eight suites, 24 tests, all on the JVM: `SpoolTest` (spool write/read and the drain offset),
 `DrainTest` (replay from offset, no block skipped), `LiveEventTest` (server event parsing, socket
 rotation), `GroupSectionsTest` (group sections: order, unknown group values, Uncategorized last),
 `LangGlyphTest` (language marks), `ChunksTest` (translation parts keep all text),
@@ -109,10 +116,12 @@ transcription still needs one pass on a phone.
 ## Install and first run
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-`-r` keeps existing recordings on an update. Then: Settings (gear) → paste your Gemini API key →
+`-r` keeps existing recordings on an update — but only when the new APK carries the same signing
+key. The 4.0 release key is new, so a phone that holds a debug-signed build needs one uninstall
+first, and that uninstall erases its recordings. Then: Settings (gear) → paste your Gemini API key →
 Save → pick a language (default: auto-detect). The key stays in `SharedPreferences` on that device.
 
 ## Project layout
@@ -199,7 +208,7 @@ the real UI, not mockups. Regenerate with `tools/emu-check.sh` after any screen 
 
 Verified:
 
-- JVM unit tests: 15/15 green (`./gradlew testDebugUnitTest`).
+- JVM unit tests: 24/24 green, 8 suites (`./gradlew testDebugUnitTest`, re-run 2026-11-16 on the release build).
 - Emulator pass over every screen: 0 crash lines, 0 app errors at `*:E` in logcat.
 - **End-to-end recording against a fake Gemini** (`tools/vaarta-fakenet/`, 2026-11-15): start a recording,
   leave the live log, open a past meeting and Settings while the mic is on, stop from the recording bar.
@@ -213,6 +222,10 @@ Verified:
 
 Not verified yet — this is the list that has to close before "testing is completed":
 
+- **The signed release APK has not been installed on a device.** It is signed, R8-shrunk and
+  non-debuggable as of 2026-11-16, but it has not been launched. The 4.0 key is new, so
+  `adb install -r` fails on a phone that holds a debug-signed build — uninstall first, which erases
+  that phone's recordings.
 - A real end-to-end transcription run on a phone with a live API key. The emulator has a virtual mic
   and the fake endpoint replays canned finals, so the socket error path is the only one exercised there.
 - Socket-drop recovery against a real drop: the 100 ms block repeat at the seam, and the ~4x replay.
@@ -225,10 +238,9 @@ Not verified yet — this is the list that has to close before "testing is compl
 
 1. **Add a LICENSE.** There is none, so nobody may legally reuse this code. Apache-2.0 suits an
    AndroidX app; GPL-3.0 is the other common pick for this kind of app.
-2. **Replace the release signing key.** `release` currently uses the *debug* keystore, so the APK is
-   sideload-only (see the note in `app/build.gradle.kts`). Generate a real keystore, keep it out of
-   the repo, and document it — otherwise every future build must stay debug-signed to update in
-   place.
+2. ~~**Replace the release signing key.**~~ **Done for 4.0.** `release` signs with
+   `~/.hermes/keys/vaarta-release.jks` (RSA 4096, valid to 2056), named by the gitignored
+   `keystore.properties`. Back that file up: every update must carry the same key.
 3. **Keep the screenshots current.** `docs/screenshots/` was captured on "The Specimen Sheet" build
    (v6, 2026-11-15); re-copy after any screen change — the recording shots come from
    `tools/vaarta-fakenet/ui-test.sh` (see [Screenshots](#screenshots)).
