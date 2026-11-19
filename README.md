@@ -143,8 +143,8 @@ Save → pick a language (default: auto-detect). The key stays in `SharedPrefere
 
 <table>
 <tr>
-<td><img src="docs/screenshots/home.png" width="250" alt="Home: the specimen sheet — the script strip, entry numbers in the margin, second-ink state stamps, ink RECORD key"></td>
-<td><img src="docs/screenshots/detail.png" width="250" alt="A meeting: the summary panel and the transcript collapsed with its own share button"></td>
+<td><img src="docs/screenshots/home.png" width="250" alt="Home: rows of letters — a stamp with the language, the title and snippet, a postmark with length and date, the blue Record pill"></td>
+<td><img src="docs/screenshots/detail.png" width="250" alt="A meeting: the summary on a letter panel, a perforation, then the transcript collapsed with its own share button"></td>
 <td><img src="docs/screenshots/home-dark.png" width="250" alt="Home in dark theme"></td>
 </tr>
 <tr>
@@ -153,9 +153,9 @@ Save → pick a language (default: auto-detect). The key stays in `SharedPrefere
 <td align="center"><sub>Home, dark</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/recording.png" width="250" alt="The live log: timer, level, entries printing as they are transcribed"></td>
-<td><img src="docs/screenshots/recording-bar.png" width="250" alt="The recording bar under the list: RECORDING, elapsed time, status and STOP"></td>
-<td><img src="docs/screenshots/settings.png" width="250" alt="Settings with the recording bar, in dark theme"></td>
+<td><img src="docs/screenshots/recording.png" width="250" alt="The live log: timer, level bars, text appearing as it is transcribed, round Stop key"></td>
+<td><img src="docs/screenshots/recording-bar.png" width="250" alt="The recording bar under the list: RECORDING, elapsed time and a Stop button"></td>
+<td><img src="docs/screenshots/settings.png" width="250" alt="Settings in dark theme"></td>
 </tr>
 <tr>
 <td align="center"><sub>Recording: the live log</sub></td>
@@ -164,11 +164,12 @@ Save → pick a language (default: auto-detect). The key stays in `SharedPrefere
 </tr>
 </table>
 
-A meeting page in the dark theme is in `docs/screenshots/detail-dark.png`. The look is "The Specimen
-Sheet" (v6): a printer's specimen page — pale stock, ink text, a strip of "ka" in twelve scripts across the
-head of Home, every field set in mono, one press red (see `DESIGN.md`). No decorative labels: every line
-carries a field. The app follows the phone's light or dark setting, and the icon does not: a flat black
-microphone on a white tile in both.
+A meeting page in the dark theme is in `docs/screenshots/detail-dark.png`. The look is "Inland Letter"
+(v7): every meeting is a letter on pale blue paper in blue ink. A perforated stamp carries the language, a
+postmark carries the length and the date (dashed until the summary is ready), and red prints only what is
+live or destructive (see `DESIGN.md`). The splash is a sheet of twelve stamps, one "ka" per Indian script.
+The app follows the phone's light or dark setting, and the icon does not: a white stamp with a blue mic on
+blue in both.
 
 The two recording shots come from a real recording driven on the emulator against a fake Gemini endpoint
 (`tools/vaarta-fakenet/`), so the log and the summary hold the text that endpoint returned. The bar shot
@@ -244,9 +245,9 @@ Not verified yet — this is the list that has to close before "testing is compl
 2. ~~**Replace the release signing key.**~~ **Done for 4.0.** `release` signs with
    `~/.hermes/keys/vaarta-release.jks` (RSA 4096, valid to 2056), named by the gitignored
    `keystore.properties`. Back that file up: every update must carry the same key.
-3. **Keep the screenshots current.** `docs/screenshots/` was captured on "The Specimen Sheet" build
-   (v6, 2026-11-15); re-copy after any screen change — the recording shots come from
-   `tools/vaarta-fakenet/ui-test.sh` (see [Screenshots](#screenshots)).
+3. **Keep the screenshots current.** `docs/screenshots/` was captured on the "Inland Letter" build
+   (v7, 2026-11-19) on the emulator with the `tools/screenshots` and `tools/fixtures` meetings; re-copy
+   after any screen change (see [Screenshots](#screenshots)).
 4. **Re-scan the history for secrets.** Nothing sensitive is in the tree today; the only key-shaped
    string is the throwaway `probe-key` in `tools/fixtures/prefs.xml`. Re-check before flipping.
 5. **Add CI.** No workflow exists yet. One job: `assembleDebug` plus `testDebugUnitTest`.
