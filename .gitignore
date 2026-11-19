@@ -9,6 +9,9 @@ local.properties
 *.iml
 captures/
 
+# Local-only notes: research kept on this host, never pushed (Rakesh, 2026-11-16)
+docs/ios-options.md
+
 # Signing
 keystore.properties
 
