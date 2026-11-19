@@ -1,19 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- In-app mark: the same flat black microphone on a white tile. literal colours on purpose: the mark
-     is the app's identity and does not follow the light or the dark theme. -->
+<!-- In-app mark: the launcher stamp on its blue tile. Literal colours on purpose: the mark does not follow the theme. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="52dp"
-    android:height="52dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M30,0 H78 A30,30 0 0 1 108,30 V78 A30,30 0 0 1 78,108 H30 A30,30 0 0 1 0,78 V30 A30,30 0 0 1 30,0 Z" />
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="2.1" android:scaleY="2.1">
-        <group android:translateX="21" android:translateY="21" android:scaleX="2.75" android:scaleY="2.75">
-            <path android:fillColor="#000000"
-                android:pathData="M12,14a3,3 0 0 0,3 -3V5a3,3 0 0 0,-6 0v6a3,3 0 0 0,3 3z" />
-            <path android:fillColor="#000000"
-                android:pathData="M17,11a5,5 0 0 1,-10 0H5a7,7 0 0 0,6 6.92V21h2v-3.08A7,7 0 0 0,19 11z" />
-        </group>
+    android:width="52dp" android:height="52dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#23407A" android:pathData="M30,0H78A30,30 0 0 1 108,30V78A30,30 0 0 1 78,108H30A30,30 0 0 1 0,78V30A30,30 0 0 1 30,0Z" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.45" android:scaleY="1.45">
+    <!-- The stamp: white paper, holes punched along each edge in the blue of the field. -->
+    <path android:fillColor="#F7FAFC" android:pathData="M33,29H75V79H33Z" />
+    <path android:fillColor="#23407A" android:pathData="M33.70,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM33.70,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM38.95,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM38.95,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM44.20,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM44.20,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM49.45,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM49.45,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM54.70,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM54.70,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM59.95,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM59.95,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM65.20,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM65.20,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM70.45,29.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM70.45,79.00a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,31.60a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,31.60a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,36.85a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,36.85a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,42.10a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,42.10a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,47.35a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,47.35a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,52.60a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,52.60a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,57.85a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,57.85a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,63.10a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,63.10a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,68.35a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,68.35a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,73.60a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,73.60a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM31.10,78.85a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0zM73.10,78.85a1.9,1.9 0 1,0 3.8,0a1.9,1.9 0 1,0 -3.8,0z" />
+    <group android:translateX="31.2" android:translateY="32.2" android:scaleX="1.9" android:scaleY="1.9">
+        <path android:fillColor="#23407A" android:pathData="M12,14a3,3 0 0 0,3 -3V5a3,3 0 0 0,-6 0v6a3,3 0 0 0,3 3z" />
+        <path android:fillColor="#23407A" android:pathData="M17,11a5,5 0 0 1,-10 0H5a7,7 0 0 0,6 6.92V21h2v-3.08A7,7 0 0 0,19 11z" />
+    </group>
     </group>
 </vector>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed (monochrome) icon: the stamp as a frame around the mic. One colour; the launcher tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="M33,29H75V79H33ZM35.6,31.6V76.4H72.4V31.6Z" />
+    <group android:translateX="31.2" android:translateY="32.2" android:scaleX="1.9" android:scaleY="1.9">
+        <path android:fillColor="#000000" android:pathData="M12,14a3,3 0 0 0,3 -3V5a3,3 0 0 0,-6 0v6a3,3 0 0 0,3 3z" />
+        <path android:fillColor="#000000" android:pathData="M17,11a5,5 0 0 1,-10 0H5a7,7 0 0 0,6 6.92V21h2v-3.08A7,7 0 0 0,19 11z" />
+    </group>
+</vector>

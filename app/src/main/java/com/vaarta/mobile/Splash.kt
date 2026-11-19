@@ -1,18 +1,20 @@
 package com.vaarta.mobile
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,19 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlin.math.abs
-
-/** Deterministic 0..1 noise (murmur3 finaliser), so the letter field is the same on every launch. */
-private fun noise(i: Int, k: Int): Float {
-    var h = i * -0x61c88647 + k * -0x7a143589
-    h = (h xor (h ushr 16)) * -0x7a143595
-    h = (h xor (h ushr 13)) * -0x3d4d51cb
-    h = h xor (h ushr 16)
-    return (h ushr 8) / 16777216f
-}
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.floor
 
 /**
  * "Ka" in each of India's 12 scripts, one entry per script so no script outweighs another:
@@ -45,61 +42,61 @@ private fun noise(i: Int, k: Int): Float {
  */
 internal val SCRIPT_KA = listOf("क", "ক", "ਕ", "ક", "କ", "க", "క", "ಕ", "ക", "ک", "ᱠ", "ꯀ")
 
-/** Cold-start splash: the name in the centre, on a field of one letter from each Indian script. */
+private const val STAMP_GAP = 50     // ms between stamps
+private const val STAMP_MS = 160     // one stamp, two steps
+private const val MARK_AT = 700      // the postmark lands after the sheet is down
+private const val MARK_MS = 300
+private const val RUN_MS = MARK_AT + MARK_MS
+
+/** Cold-start splash: a sheet of twelve stamps, one "ka" per script, then today's postmark lands on it. */
 @Composable
 fun Splash(onDone: () -> Unit) {
     val motion = motionOn()
-    val shown = remember { Animatable(if (motion) 0f else 1f) }
+    val t = remember { Animatable(if (motion) 0f else RUN_MS.toFloat()) }
     LaunchedEffect(Unit) {
-        if (motion) shown.animateTo(1f, tween(650, easing = Emphasized))
+        if (motion) t.animateTo(RUN_MS.toFloat(), tween(RUN_MS, easing = LinearEasing))
         delay(450)
         onDone()
     }
-    val ink = Ink
-    val mark = Accent
+    val date = remember { SimpleDateFormat("d MMM yy", Locale.getDefault()).format(Date()).uppercase(Locale.getDefault()) }
+    val red = Live
     Box(Modifier.fillMaxSize().background(Ground), contentAlignment = Alignment.Center) {
-        BoxWithConstraints(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-            val cols = 5
-            val cell = maxWidth / cols
-            val rows = (maxHeight / cell).toInt() + 1
-            for (r in 0 until rows) for (c in 0 until cols) {
-                val i = r * cols + c
-                val cx = cell * (c + 0.5f) + cell * (noise(i, 1) - 0.5f) * 0.36f
-                val cy = cell * (r + 0.5f) + cell * (noise(i, 2) - 0.5f) * 0.36f
-                // Keep a clear band around the name.
-                if (abs((cy - maxHeight / 2).value) < 44 && abs((cx - maxWidth / 2).value) < maxWidth.value * 0.36f) continue
-                // One orange letter per run of 12, a different script each run, so no script gets more colour.
-                val accent = i % SCRIPT_KA.size == (i / SCRIPT_KA.size * 5 + 5) % SCRIPT_KA.size   // first run: Tamil
-                val base = if (accent) 0.55f else 0.10f + noise(i, 4) * 0.06f
-                // Letters arrive one after another, then hold.
-                val a = ((shown.value * 1.7f) - noise(i, 5) * 0.7f).coerceIn(0f, 1f)
-                Box(Modifier.offset(cx - cell / 2, cy - cell / 2).size(cell), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box {
+                Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (r in 0 until 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (c in 0 until 4) {
+                            val i = r * 4 + c
+                            // Each stamp is pressed down in two steps, 50 ms after the one before it.
+                            val a = floor(((t.value - STAMP_GAP * i) / STAMP_MS).coerceIn(0f, 1f) * 2f) / 2f
+                            StampMark(Modifier.size(width = 58.dp, height = 66.dp).graphicsLayer { alpha = a }) {
+                                Text(SCRIPT_KA[i], style = MaterialTheme.typography.bodyLarge.copy(fontSize = 26.sp, lineHeight = 32.sp), color = Second)
+                            }
+                        }
+                    }
+                }
+                // The postmark: one firm press, from 1.5x to rest.
+                val p = Emphasized.transform(((t.value - MARK_AT) / MARK_MS).coerceIn(0f, 1f))
+                Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 30.dp, y = (-30).dp).size(104.dp)
+                        .graphicsLayer { alpha = if (t.value < MARK_AT) 0f else 0.92f; rotationZ = -12f; scaleX = 1.5f - 0.5f * p; scaleY = scaleX }
+                        .border(3.dp, red, CircleShape)
+                        .clearAndSetSemantics { },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        SCRIPT_KA[i % SCRIPT_KA.size],   // reading order: 12 letters over 5 columns, so rows never line up
-                        color = (if (accent) mark else ink).copy(alpha = base * a),
-                        fontSize = (20 + noise(i, 6) * 24).sp,
-                        fontWeight = FontWeight.Medium,
+                        "VAARTA\n$date", color = red, textAlign = TextAlign.Center,
+                        style = Label.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 1.5.sp),
                     )
                 }
             }
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.graphicsLayer {
-                alpha = shown.value
-                translationY = (1f - shown.value) * 12.dp.toPx()
-            },
-        ) {
+            Spacer(Modifier.height(36.dp))
             Text(
                 "Vaarta",
-                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 48.sp, letterSpacing = (-1).sp),
-                color = ink,
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 42.sp, lineHeight = 48.sp),
+                color = Accent,
+                modifier = Modifier.graphicsLayer { alpha = (t.value / 400f).coerceIn(0f, 1f) },
             )
-            // The head rule under the name, the way a specimen sheet rules off its title.
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(Modifier.width(104.dp), color = ink.copy(alpha = 0.45f))
-            Spacer(Modifier.height(3.dp))
-            HorizontalDivider(Modifier.width(104.dp), color = ink.copy(alpha = 0.45f))
         }
     }
 }

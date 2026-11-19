@@ -1,16 +1,10 @@
 package com.vaarta.mobile
 
 import android.app.Activity
+import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.provider.Settings
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,43 +16,49 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import kotlin.math.floor
 
-/* "The Specimen Sheet". A printer's specimen page: pale stock, ink text, one press red and one second
-   ink, a script strip at the head, mono edition fields. Two voices: Mukta (Ek Type) sets the text in
-   Latin and Devanagari, Fragment Mono prints every field the edition carries.
-   Contrast, light / dark: Ink 14.2 / 15.2 · Muted 5.1 / 6.0 · press red 4.7 / 5.1 · second ink 5.6 / 7.6
-   · OnAccent on Accent 14.2 / 15.2. */
+/* "Inland Letter". Every meeting is a letter: pale blue paper, blue printed ink, a white stamp that carries
+   the language, a round postmark that carries the date and length, and one red for what is live.
+   Blue ink is the key: everything you can press and every stamp mark. Red prints only live and destructive.
+   Contrast on the ground, light / dark: Ink 12.4 / 14.9 · Muted 5.4 / 6.9 · Blue ink 7.7 / 8.9 · Red 4.6 / 5.9
+   · OnAccent on Accent 10.1 / 8.9 · Blue on the stamp 9.6 / 7.3. */
 data class Palette(
     val ground: Color, val container: Color, val containerHigh: Color,
     val ink: Color, val muted: Color, val rule: Color, val outline: Color,
     val accent: Color, val onAccent: Color, val accentSoft: Color, val onAccentSoft: Color,
-    val second: Color, val danger: Color, val live: Color,
+    val second: Color, val danger: Color, val live: Color, val stamp: Color,
 )
 
 private val Light = Palette(
-    ground = Color(0xFFEDEEF0), container = Color(0xFFF6F7F8), containerHigh = Color(0xFFDFE2E5),
-    ink = Color(0xFF16202A), muted = Color(0xFF5B666F), rule = Color(0xFFC6C9CC), outline = Color(0xFF6C7883),
-    accent = Color(0xFF16202A), onAccent = Color(0xFFEDEEF0), accentSoft = Color(0xFFDFE2E5), onAccentSoft = Color(0xFF16202A),
-    second = Color(0xFF1F5FA8), danger = Color(0xFFC3331F), live = Color(0xFFC3331F),
+    ground = Color(0xFFD3E3EC), container = Color(0xFFE6EFF4), containerHigh = Color(0xFFC3D6E1),
+    ink = Color(0xFF132036), muted = Color(0xFF465A70), rule = Color(0xFFA9C0CF), outline = Color(0xFF6F869A),
+    accent = Color(0xFF23407A), onAccent = Color(0xFFFFFFFF), accentSoft = Color(0xFF23407A), onAccentSoft = Color(0xFFFFFFFF),
+    second = Color(0xFF23407A), danger = Color(0xFFB8301F), live = Color(0xFFB8301F), stamp = Color(0xFFF7FAFC),
 )
 
 private val Dark = Palette(
-    ground = Color(0xFF0F151B), container = Color(0xFF151C23), containerHigh = Color(0xFF232C35),
-    ink = Color(0xFFE7EAEC), muted = Color(0xFF8B959C), rule = Color(0xFF2B343C), outline = Color(0xFF7C8A94),
-    accent = Color(0xFFE7EAEC), onAccent = Color(0xFF0F151B), accentSoft = Color(0xFF232C35), onAccentSoft = Color(0xFFE7EAEC),
-    second = Color(0xFF7FA9DE), danger = Color(0xFFE4593F), live = Color(0xFFE4593F),
+    ground = Color(0xFF0E1824), container = Color(0xFF15222F), containerHigh = Color(0xFF1F3042),
+    ink = Color(0xFFE3ECF2), muted = Color(0xFF93A3B4), rule = Color(0xFF253546), outline = Color(0xFF5F7488),
+    accent = Color(0xFF9DB8E8), onAccent = Color(0xFF0E1824), accentSoft = Color(0xFF9DB8E8), onAccentSoft = Color(0xFF0E1824),
+    second = Color(0xFF9DB8E8), danger = Color(0xFFF06A5C), live = Color(0xFFF06A5C), stamp = Color(0xFF1B2A3A),
 )
 
 private val LocalPalette = staticCompositionLocalOf { Light }
@@ -74,49 +74,62 @@ val Accent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.a
 val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAccent
 val AccentSoft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.accentSoft
 val OnAccentSoft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onAccentSoft
-/** The second ink prints the entry numbers and the summary state. It is never on something you press. */
+/** Blue ink for marks that are not pressed: the stamp letter, the postmark, section heads. */
 val Second: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.second
-/** Press red: the edition line, section labels, the recording stamp, anything destructive. */
+/** Postmark red: anything destructive. */
 val Danger: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.danger
+/** Postmark red: the mic is on. */
 val Live: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.live
+/** The white stamp paper. */
+val Stamp: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.stamp
 
-// Mukta (Ek Type, OFL, 422 KB) sets Latin and Devanagari text; Fragment Mono (OFL, 122 KB) prints the
-// edition fields. Other scripts fall back to the platform Noto faces, as the splash already does.
-private fun mukta() = Font(R.font.mukta_regular, FontWeight.Normal)
-private fun muktaBold() = Font(R.font.mukta_bold, FontWeight.Bold)
-private fun mono() = Font(R.font.fragment_mono, FontWeight.Normal)
-private val Sans = FontFamily(mukta(), muktaBold())
-private val Mono = FontFamily(mono())
+/** The system sans (Roboto, with the platform Noto faces for every Indian script) sets titles, labels, figures. */
+private val Sans = FontFamily.Default
 
-/** The machine's voice: the edition fields, tabular and letter-spaced. */
-val Machine = TextStyle(
-    fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp,
-    letterSpacing = 0.5.sp, fontFeatureSettings = "tnum",
+/**
+ * The letter voice: Tiro (Tiro Typeworks, OFL). Tiro Devanagari Hindi carries Latin and Devanagari, Tiro Tamil
+ * carries Tamil, and every other script takes the system serif (Noto Serif). Regular only; never bold it.
+ * shortcut: Android 8–9 has no custom fallback chain, so Tamil there uses the system face; fine at minSdk 26.
+ */
+private fun letterFamily(ctx: Context): FontFamily {
+    if (Build.VERSION.SDK_INT < 29) return FontFamily(Font(R.font.tiro_devanagari))
+    fun fam(id: Int) = android.graphics.fonts.FontFamily.Builder(android.graphics.fonts.Font.Builder(ctx.resources, id).build()).build()
+    val tf = android.graphics.Typeface.CustomFallbackBuilder(fam(R.font.tiro_devanagari))
+        .addCustomFallback(fam(R.font.tiro_tamil))
+        .setSystemFallback("serif")
+        .build()
+    return FontFamily(androidx.compose.ui.text.font.Typeface(tf))
+}
+
+/** Field labels: short, tabular, lightly tracked. Dates, lengths, the recording state. */
+val Label = TextStyle(
+    fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, lineHeight = 17.sp,
+    letterSpacing = 0.6.sp, fontFeatureSettings = "tnum",
 )
 
-/** The primary key: the only label the specimen shouts. */
-val MachineKey = TextStyle(
-    fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp,
-    letterSpacing = 0.8.sp,
+/** The label on a key: Record, Stop, Save. */
+val LabelKey = TextStyle(
+    fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp,
+    letterSpacing = 0.2.sp,
 )
 
-/** The printed total: monumental tabular figures. */
-val MachineTotal = TextStyle(
-    fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 54.sp, lineHeight = 60.sp,
-    letterSpacing = (-0.5).sp, fontFeatureSettings = "tnum",
+/** The recording timer: large, light, tabular. */
+val Total = TextStyle(
+    fontFamily = Sans, fontWeight = FontWeight.Light, fontSize = 56.sp, lineHeight = 62.sp,
+    letterSpacing = (-1).sp, fontFeatureSettings = "tnum",
 )
 
-val VaartaTypography = Typography(
-    displayMedium = MachineTotal,
-    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.4).sp),
-    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp),
-    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 25.sp),
+private fun typography(letter: FontFamily) = Typography(
+    displayMedium = Total,
+    headlineMedium = TextStyle(fontFamily = letter, fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 36.sp),
+    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
+    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 21.sp),
+    bodyLarge = TextStyle(fontFamily = letter, fontWeight = FontWeight.Normal, fontSize = 17.sp, lineHeight = 27.sp),
     bodyMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 12.5.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.5.sp),
-    labelSmall = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 11.5.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
+    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.sp),
+    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 15.sp, letterSpacing = 0.3.sp, fontFeatureSettings = "tnum"),
 )
 
 private fun scheme(p: Palette, dark: Boolean): ColorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
@@ -154,6 +167,7 @@ fun VaartaTheme(content: @Composable () -> Unit) {
         val res = base.createConfigurationContext(cfg).resources
         object : android.content.ContextWrapper(base) { override fun getResources() = res }
     }
+    val type = remember(base) { typography(letterFamily(base)) }
     val view = LocalView.current
     SideEffect {
         val w = (base as? Activity)?.window ?: return@SideEffect
@@ -165,15 +179,15 @@ fun VaartaTheme(content: @Composable () -> Unit) {
         }
     }
     CompositionLocalProvider(LocalPalette provides p, LocalContext provides ctx, LocalConfiguration provides cfg) {
-        MaterialTheme(colorScheme = remember(dark) { scheme(p, dark) }, typography = VaartaTypography, content = content)
+        MaterialTheme(colorScheme = remember(dark) { scheme(p, dark) }, typography = type, content = content)
     }
 }
 
-/** Material "emphasized decelerate": things move fast and settle. Used for containers, never for ink. */
+/** Material "emphasized decelerate": things move fast and settle. Used for containers and the postmark. */
 val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 /** Material "emphasized accelerate", for exits. */
 val EmphasizedExit = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-/** The print head strikes twice: a two-step change, no curve. Ink and rules arrive this way. */
+/** A stamp is pressed, not slid: a two-step change, no curve. Stamps and new text arrive this way. */
 val Steps = Easing { f -> floor(f * 2f) / 2f }
 
 /** Android "Remove animations" (animator scale 0): transitions cut, loops stop. Live level still moves; it's data. */

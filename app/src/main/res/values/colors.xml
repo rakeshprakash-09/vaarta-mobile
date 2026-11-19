@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The app icon is theme-independent: black mic on white, so the background is literal white. -->
-    <color name="ic_launcher_background">#FFFFFF</color>
-    <color name="vaarta_bg">#EDEEF0</color>
+    <!-- The app icon is theme-independent: a white stamp on the blue of the printed ink. -->
+    <color name="ic_launcher_background">#23407A</color>
+    <color name="vaarta_bg">#D3E3EC</color>
 </resources>

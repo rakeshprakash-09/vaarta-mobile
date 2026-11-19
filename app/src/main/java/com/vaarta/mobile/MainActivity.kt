@@ -105,6 +105,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -320,17 +326,23 @@ private fun RecordingBar(elapsed: Int, status: String, onOpen: () -> Unit) {
         ) {
             Box(Modifier.size(9.dp).clip(CircleShape).background(Live))
             Spacer(Modifier.width(9.dp))
-            Text("RECORDING", style = Machine, color = Live)
+            Text("RECORDING", style = Label, color = Live)
             Spacer(Modifier.width(12.dp))
-            Text(fmtDur(elapsed), style = Machine, color = Ink)
+            Text(fmtDur(elapsed), style = Label, color = Ink)
             if (status.isNotBlank() && status != "Recording…") {
                 Spacer(Modifier.width(12.dp))
-                Text(status, style = Machine, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(status, style = Label, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             } else Spacer(Modifier.weight(1f))
-            TextButton(
+            Button(
                 onClick = { RecorderService.stop(ctx) },
-                modifier = Modifier.semantics { contentDescription = "Stop recording" },
-            ) { Text("STOP", style = MachineKey, color = Ink) }
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.padding(end = 8.dp).height(40.dp).semantics { contentDescription = "Stop recording" },
+            ) {
+                Icon(painterResource(R.drawable.ic_stop), null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Stop", style = LabelKey)
+            }
         }
     }
 }
@@ -379,8 +391,8 @@ private fun HomeScreen(
             if (!recording) ExtendedFloatingActionButton(
                 onClick = onRecord,
                 icon = { Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(22.dp)) },
-                text = { Text("RECORD", style = MachineKey) },
-                shape = RoundedCornerShape(14.dp),
+                text = { Text("Record", style = LabelKey) },
+                shape = CircleShape,
                 containerColor = Accent,
                 contentColor = OnAccent,
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
@@ -392,23 +404,19 @@ private fun HomeScreen(
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(30.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Vaarta", style = MaterialTheme.typography.headlineMedium, color = Ink, modifier = Modifier.weight(1f))
-                IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = Muted) }
+                Text("Vaarta", style = MaterialTheme.typography.headlineMedium, color = Accent, modifier = Modifier.weight(1f))
+                IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = Accent) }
             }
-            // The script strip: the one thing this app does that no other does, in every script it writes.
-            ScriptStrip()
             if (meetings.isNotEmpty()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("${meetings.size} RECORDING${if (meetings.size == 1) "" else "S"}", style = Machine, color = Ink)
-                    Text(fmtDur(meetings.sumOf { it.durationSec }), style = Machine, color = Ink)
+                    Text("${meetings.size} recording${if (meetings.size == 1) "" else "s"}", style = Label, color = Muted)
+                    Text(fmtDur(meetings.sumOf { it.durationSec }), style = Label, color = Muted)
                 }
             }
             if (groups.isNotEmpty()) Row(
@@ -449,7 +457,7 @@ private fun HomeScreen(
                             if (!isCollapsed) {
                                 val first = n; n += list.size
                                 itemsIndexed(list, key = { _, m -> m.id }) { i, m ->
-                                    MeetingRow(m, index = first + i + 1, order = first + i, arrive = arriving) { onOpen(m.id) }
+                                    MeetingRow(m, order = first + i, arrive = arriving) { onOpen(m.id) }
                                 }
                             }
                         }
@@ -457,22 +465,6 @@ private fun HomeScreen(
                 }
             }
         }
-    }
-}
-
-/** The script strip: "ka" in each of India's 12 scripts, the way a specimen sheet shows its cuts.
- *  The platform Noto faces carry the scripts the two bundled fonts do not, as the splash does too. */
-@Composable
-private fun ScriptStrip() {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        HorizontalDivider(color = Rule)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            SCRIPT_KA.forEach { Text(it, fontSize = 19.sp, color = Ink) }
-        }
-        HorizontalDivider(color = Rule)
     }
 }
 
@@ -488,25 +480,23 @@ internal fun groupSections(meetings: List<Meeting>, groups: List<String>): List<
     return named.map { it to by.getValue(it) } + listOfNotNull(by[""]?.let { "" to it })
 }
 
-/** Section header: whole row toggles, so the tap target is the width of the list. The rule above it
- *  is the log's heavier section rule, not a row rule. */
+/** Section header: whole row toggles, so the tap target is the width of the list. Blue caps, no rule:
+ *  the rows under it carry their own. */
 @Composable
 private fun GroupHeader(label: String, count: Int, collapsed: Boolean, onToggle: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
-        HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), color = Outline)
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.weight(1f))
-            Text("$count", style = MaterialTheme.typography.labelMedium, color = Muted)
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                if (collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                if (collapsed) "Expand $label" else "Collapse $label",
-                tint = Muted, modifier = Modifier.size(18.dp),
-            )
-        }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = 48.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelMedium, color = Second, modifier = Modifier.weight(1f))
+        Text("$count", style = MaterialTheme.typography.labelMedium, color = Second)
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            if (collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+            if (collapsed) "Expand $label" else "Collapse $label",
+            tint = Second, modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -515,16 +505,16 @@ private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(
         selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(6.dp),
-        label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+        shape = CircleShape,
+        label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
         leadingIcon = if (selected) {
             { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
         } else null,
         colors = FilterChipDefaults.filterChipColors(
-            labelColor = Muted,
+            labelColor = Accent,
             selectedContainerColor = AccentSoft, selectedLabelColor = OnAccentSoft, selectedLeadingIconColor = OnAccentSoft,
         ),
-        border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = Outline),
+        border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = Accent),
     )
 }
 
@@ -611,12 +601,12 @@ private fun Banner(text: String) {
     ) { Text(text, style = MaterialTheme.typography.bodyMedium, color = Ink) }
 }
 
-/** A meeting row: the log's own sign. Entry number in the margin, language mark, title and snippet,
- *  the printed amount (the length) in the right-hand column, one rule under it. [order] staggers the
- *  print when Home first shows; [arrive] is false after that. */
+/** A meeting row is a letter: the stamp carries the language, the postmark carries the length and the date
+ *  (dashed until the summary arrives), one rule under it. [order] staggers the rows when Home first shows;
+ *  [arrive] is false after that. */
 @Composable
-private fun MeetingRow(m: Meeting, index: Int, order: Int = 0, arrive: Boolean = false, onClick: () -> Unit) {
-    // The print head: two steps, no curve. Rows arrive one after another, 40 ms apart.
+private fun MeetingRow(m: Meeting, order: Int = 0, arrive: Boolean = false, onClick: () -> Unit) {
+    // A stamp is pressed: two steps, no curve. Rows arrive one after another, 40 ms apart.
     val a = remember { Animatable(if (arrive) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (a.value < 1f) { delay(40L * order.coerceAtMost(8)); a.animateTo(1f, tween(180, easing = Steps)) }
@@ -624,18 +614,17 @@ private fun MeetingRow(m: Meeting, index: Int, order: Int = 0, arrive: Boolean =
     Column(Modifier.fillMaxWidth().graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 5.dp.toPx() }) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick)
-                .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
-            verticalAlignment = Alignment.Top,
+                .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The entry number sits on the marker's centre line, at any font scale.
-            Box(Modifier.width(32.dp).height(40.dp), contentAlignment = Alignment.CenterStart) {
-                Text("%03d".format(index), style = MaterialTheme.typography.labelSmall, color = Second)
+            StampMark(Modifier.size(width = 38.dp, height = 44.dp)) {
+                if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), "Language unknown", tint = Second, modifier = Modifier.size(18.dp))
+                else Text(
+                    langGlyph(m.lang), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp, lineHeight = 22.sp), color = Second,
+                    modifier = Modifier.semantics { contentDescription = langEnglish(m.lang) },
+                )
             }
-            Box(Modifier.size(40.dp).border(1.dp, Rule, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
-                if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), null, tint = Ink, modifier = Modifier.size(18.dp))
-                else Text(langGlyph(m.lang), style = MaterialTheme.typography.titleMedium, color = Ink)
-            }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 val empty = m.transcript.isBlank() && m.summary.isBlank()
                 val snippet = headlineOf(m)
@@ -653,24 +642,54 @@ private fun MeetingRow(m: Meeting, index: Int, order: Int = 0, arrive: Boolean =
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                // The section header already names the group: one compact date stamp on the left,
-                // the state stamp pinned right so neither one wraps.
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stampOf(m.createdAt), style = MaterialTheme.typography.labelSmall, color = Muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
-                    if (m.summary.isNotBlank()) Text(
-                        "SUMMARY READY", style = MaterialTheme.typography.labelSmall, color = Second, maxLines = 1,
-                    )
-                }
             }
-            Spacer(Modifier.width(12.dp))
-            // Lengths line up in one right-hand column, so a long meeting is easy to spot.
-            Text(fmtDur(m.durationSec), style = MaterialTheme.typography.labelSmall, color = Muted, modifier = Modifier.padding(top = 2.dp))
+            Spacer(Modifier.width(10.dp))
+            Postmark(fmtDur(m.durationSec), postDate(m.createdAt), inked = m.summary.isNotBlank())
         }
-        HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp), color = Rule)
+        HorizontalDivider(Modifier.padding(start = 20.dp, end = 16.dp), color = Rule)
+    }
+}
+
+/** A white stamp with perforated edges: ground-coloured holes punched along every side. */
+@Composable
+internal fun StampMark(modifier: Modifier, content: @Composable () -> Unit) {
+    val paper = Stamp
+    val hole = Ground
+    Box(
+        modifier.drawBehind {
+            drawRect(paper)
+            val r = 1.8.dp.toPx()
+            val step = 6.dp.toPx()
+            var x = step / 2
+            while (x < size.width) { drawCircle(hole, r, Offset(x, 0f)); drawCircle(hole, r, Offset(x, size.height)); x += step }
+            var y = step / 2
+            while (y < size.height) { drawCircle(hole, r, Offset(0f, y)); drawCircle(hole, r, Offset(size.width, y)); y += step }
+        },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/** The postmark: length over date in a tilted ring. Dashed while the summary is still coming; inked once it is ready. */
+@Composable
+private fun Postmark(length: String, date: String, inked: Boolean) {
+    val ink = if (inked) Second else Muted
+    Box(
+        Modifier.defaultMinSize(60.dp, 60.dp).rotate(-8f)
+            .drawBehind {
+                val stroke = 1.5.dp.toPx()
+                drawCircle(
+                    ink, radius = maxOf(size.width, size.height) / 2 - stroke,
+                    style = Stroke(stroke, pathEffect = if (inked) null else PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                )
+            }
+            .padding(6.dp)
+            .clearAndSetSemantics { contentDescription = "$length, $date, " + if (inked) "summary ready" else "summary not ready" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(length, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp), color = ink, maxLines = 1)
+            Text(date, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.6.sp), color = ink, maxLines = 1)
+        }
     }
 }
 
@@ -791,9 +810,9 @@ private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken
             // Stamp red, not the accent: the accent means "press me"; the dot means "the mic is on"
             Box(Modifier.size(10.dp).alpha(pulse).clip(CircleShape).background(Live))
             Spacer(Modifier.width(8.dp))
-            Text("RECORDING", style = Machine, color = Live)
+            Text("RECORDING", style = Label, color = Live)
             Spacer(Modifier.weight(1f))
-            if (status.isNotBlank() && status != "Recording…") Text(status, style = Machine, color = Muted)
+            if (status.isNotBlank() && status != "Recording…") Text(status, style = Label, color = Muted)
         }
         if (stalled) Row(
             Modifier.fillMaxWidth().background(Danger.copy(alpha = 0.10f))
@@ -843,8 +862,8 @@ private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken
             RoundAction(icon = R.drawable.ic_stop, label = "Stop and transcribe", onClick = onStop, halo = halo)
             Spacer(Modifier.height(12.dp))
             Text("Stop & transcribe", style = MaterialTheme.typography.labelLarge, color = Ink)
-            Text("Keeps recording if you leave the app", style = Machine, color = Muted, modifier = Modifier.padding(top = 4.dp))
-            Text("Stops by itself at ${RecorderService.MAX_SEC / 3600} h", style = Machine, color = Muted)
+            Text("Keeps recording if you leave the app", style = Label, color = Muted, modifier = Modifier.padding(top = 4.dp))
+            Text("Stops by itself at ${RecorderService.MAX_SEC / 3600} h", style = Label, color = Muted)
         }
     }
 }
@@ -937,9 +956,8 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         m?.let {
-                            // One field, one place: the stamp here, the language and length on the plate line.
                             Text(
-                                stampOf(it.createdAt),
+                                "${dayStamp(it.createdAt)} · ${fmtDur(it.durationSec)}",
                                 style = MaterialTheme.typography.labelSmall, color = Muted,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
@@ -974,17 +992,17 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
             Spacer(Modifier.height(8.dp))
             // Material assist chip: the group, tap to change it
             Row(
-                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Outline, RoundedCornerShape(6.dp))
-                    .clickable { picking = true }.padding(start = 12.dp, end = 8.dp),
+                Modifier.heightIn(min = 40.dp).clip(CircleShape).border(1.dp, Accent, CircleShape)
+                    .clickable { picking = true }.padding(start = 14.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     if (cur.group.isBlank()) "Add to a group" else cur.group,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (cur.group.isBlank()) Muted else Ink,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Accent,
                 )
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Default.KeyboardArrowDown, "Change group", tint = Muted, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.KeyboardArrowDown, "Change group", tint = Accent, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.height(16.dp))
 
@@ -1015,19 +1033,13 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
 
             when {
                 cur.summary.isNotBlank() -> Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container)
-                        .border(1.dp, Outline, RoundedCornerShape(8.dp)).padding(18.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Container).padding(18.dp),
                 ) {
                     val opensWithHeading = remember(cur.summary) {
                         cur.summary.lines().firstOrNull { it.isNotBlank() }?.let { isHeading(it.trim()) } ?: false
                     }
-                    if (!opensWithHeading) SectionLabel("Summary", Danger)
+                    if (!opensWithHeading) SectionLabel("SUMMARY", Second)
                     SelectionContainer { SummaryBody(cur.summary) }
-                    // The double rule that closes the summary panel.
-                    Spacer(Modifier.height(18.dp))
-                    HorizontalDivider(color = Outline)
-                    Spacer(Modifier.height(3.dp))
-                    HorizontalDivider(color = Outline)
                 }
                 cur.transcript.isNotBlank() -> FilledTonalButton(onClick = {
                     busy = true; err = ""
@@ -1041,7 +1053,10 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
             }
             if (err.isNotBlank()) Text(err, style = MaterialTheme.typography.bodySmall, color = Danger, modifier = Modifier.padding(top = 8.dp))
 
-            Spacer(Modifier.height(24.dp))
+            // The perforation: the summary and the transcript are torn apart and shared apart.
+            Spacer(Modifier.height(20.dp))
+            Perforation()
+            Spacer(Modifier.height(8.dp))
             Row(
                 Modifier.fillMaxWidth().clickable { showTranscript = !showTranscript },
                 verticalAlignment = Alignment.CenterVertically,
@@ -1080,9 +1095,22 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
     }
 }
 
+/** A row of punched holes across the page. */
+@Composable
+private fun Perforation() {
+    val hole = Rule
+    Box(
+        Modifier.fillMaxWidth().height(6.dp).clearAndSetSemantics { }.drawBehind {
+            val step = 8.dp.toPx()
+            var x = step / 2
+            while (x < size.width) { drawCircle(hole, 2.dp.toPx(), Offset(x, size.height / 2)); x += step }
+        },
+    )
+}
+
 @Composable
 private fun SectionLabel(text: String, color: Color) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+    Text(text.uppercase(Locale.getDefault()), style = MaterialTheme.typography.labelMedium, color = color, modifier = Modifier.padding(bottom = 8.dp))
 }
 
 /* ───────────────────────────── settings ───────────────────────────── */
@@ -1112,11 +1140,11 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                 enabled = key.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
                 shape = RoundedCornerShape(14.dp),
-            ) { Text("Save", style = MachineKey) }
+            ) { Text("Save", style = LabelKey) }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            SectionLabel("Gemini API key", Danger)
+            SectionLabel("Gemini API key", Second)
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it },
@@ -1135,7 +1163,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             )
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("Spoken language", Danger)
+            SectionLabel("Spoken language", Second)
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container)
                     .border(1.dp, Outline, RoundedCornerShape(8.dp))
@@ -1170,7 +1198,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             }
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("Transcript and summary language", Danger)
+            SectionLabel("Transcript and summary language", Second)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container).padding(4.dp)) {
                 listOf("meeting" to "Meeting language", "english" to "English").forEach { (id, label) ->
                     val on = outLang == id
@@ -1190,7 +1218,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             )
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("Theme", Danger)
+            SectionLabel("Theme", Second)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container).padding(4.dp)) {
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, label) ->
                     val on = themeMode == id
@@ -1206,7 +1234,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             }
 
             Spacer(Modifier.height(32.dp))
-            SectionLabel("Privacy", Danger)
+            SectionLabel("Privacy", Second)
             Text(
                 "Audio streams to Google Gemini live while you record (Gemini 3.5 Transcribe, 13 Indian languages + English, auto-detect). Summaries use Gemini 3.8 Flash. Meetings are stored only on this phone.",
                 style = MaterialTheme.typography.bodySmall, color = Muted,
@@ -1222,14 +1250,16 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
 @Composable
 private fun SummaryBody(raw: String) {
     val lines = remember(raw) { raw.lines().map { it.trim() }.filter { it.isNotEmpty() } }
+    val lift = with(LocalDensity.current) { 2.dp.roundToPx() }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         lines.forEach { line ->
             val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")
             when {
+                // The dot sits on the first line's x-height, whatever face the line falls back to.
                 isBullet -> Row(Modifier.fillMaxWidth()) {
-                    Box(Modifier.padding(top = 10.dp).size(5.dp).clip(CircleShape).background(Accent))
+                    Box(Modifier.alignBy { it.measuredHeight + lift }.size(5.dp).clip(CircleShape).background(Accent))
                     Spacer(Modifier.width(10.dp))
-                    Text(cleanMd(line.drop(2)), style = MaterialTheme.typography.bodyLarge, color = Ink)
+                    Text(cleanMd(line.drop(2)), style = MaterialTheme.typography.bodyLarge, color = Ink, modifier = Modifier.alignBy(FirstBaseline))
                 }
                 line.startsWith("# ") -> Text(   // topic header, multi-topic meetings only
                     cleanMd(line),
@@ -1238,7 +1268,7 @@ private fun SummaryBody(raw: String) {
                 )
                 isHeading(line) -> Text(
                     cleanMd(line).uppercase(Locale.ROOT),
-                    style = MaterialTheme.typography.labelMedium, color = Danger,
+                    style = MaterialTheme.typography.labelMedium, color = Second,
                     modifier = Modifier.padding(top = 10.dp),
                 )
                 else -> Text(cleanMd(line), style = MaterialTheme.typography.bodyLarge, color = Ink)
@@ -1296,7 +1326,7 @@ private fun share(ctx: android.content.Context, label: String, body: String) {
 private fun dayStamp(ts: Long): String =
     if (ts == 0L) "Meeting" else SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(ts))
 
-/** The machine's date stamp: short and tabular, so it never pushes the state stamp off the line. */
-private fun stampOf(ts: Long): String =
-    if (ts == 0L) "MEETING" else SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(ts)).uppercase(Locale.ROOT)
+/** The postmark date: day and month, as a post office prints it. */
+private fun postDate(ts: Long): String =
+    if (ts == 0L) "—" else SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ts)).uppercase(Locale.getDefault())
 
