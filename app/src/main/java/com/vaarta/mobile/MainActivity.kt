@@ -86,6 +86,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.ui.layout.layout
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -227,6 +231,9 @@ private fun Root() {
     val committed by RecorderService.liveText.collectAsState()
     val spoken by RecorderService.interim.collectAsState()
     val level by RecorderService.level.collectAsState()
+
+    // The meeting is saved before its summary: show it, postmark dashed, while the summary is written.
+    LaunchedEffect(status) { if (status == "Summarizing…" && screen !is Screen.Record) refresh() }
 
     LaunchedEffect(recording) {
         if (!recording) {
@@ -422,10 +429,12 @@ private fun HomeScreen(
             if (groups.isNotEmpty()) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 GroupChip("All", filter.isEmpty()) { onFilter("") }
                 groups.forEach { g -> GroupChip(g, filter == g) { onFilter(g) } }
-                GroupChip("Edit", false) { manage = true }
+                // Editing groups is an action, not a filter: an icon button, set apart from the chips.
+                IconButton(onClick = { manage = true }) { Icon(Icons.Default.Edit, "Edit groups", tint = Accent) }
             }
             if (note.isNotBlank()) Banner(note)
             if (status.isNotBlank() && status != "Recording…" && status != "Saved") {
@@ -618,9 +627,9 @@ private fun MeetingRow(m: Meeting, order: Int = 0, arrive: Boolean = false, onCl
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StampMark(Modifier.size(width = 38.dp, height = 44.dp)) {
-                if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), "Language unknown", tint = Second, modifier = Modifier.size(18.dp))
+                if (m.lang == "unknown") Icon(painterResource(R.drawable.ic_mic), "Language unknown", tint = OnStamp, modifier = Modifier.size(18.dp))
                 else Text(
-                    langGlyph(m.lang), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp, lineHeight = 22.sp), color = Second,
+                    langGlyph(m.lang), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp, lineHeight = 22.sp), color = OnStamp,
                     modifier = Modifier.semantics { contentDescription = langEnglish(m.lang) },
                 )
             }
@@ -673,8 +682,16 @@ internal fun StampMark(modifier: Modifier, content: @Composable () -> Unit) {
 @Composable
 private fun Postmark(length: String, date: String, inked: Boolean) {
     val ink = if (inked) Second else Muted
+    // The summary arrives: the postmark is pressed, from 1.5x to rest, as on the splash.
+    val motion = motionOn()
+    val press = remember { Animatable(1f) }
+    var was by remember { mutableStateOf(inked) }
+    LaunchedEffect(inked) {
+        if (inked && !was && motion) { press.snapTo(1.5f); press.animateTo(1f, tween(300, easing = Emphasized)) }
+        was = inked
+    }
     Box(
-        Modifier.defaultMinSize(60.dp, 60.dp).rotate(-8f)
+        Modifier.defaultMinSize(60.dp, 60.dp).graphicsLayer { scaleX = press.value; scaleY = press.value }.rotate(-8f)
             .drawBehind {
                 val stroke = 1.5.dp.toPx()
                 drawCircle(
@@ -1095,17 +1112,28 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
     }
 }
 
-/** A row of punched holes across the page. */
+/** A row of punched holes across the whole page, out past the 20 dp gutters, with its one cue. */
 @Composable
 private fun Perforation() {
     val hole = Rule
     Box(
-        Modifier.fillMaxWidth().height(6.dp).clearAndSetSemantics { }.drawBehind {
+        Modifier.layout { m, c ->
+            val bleed = 20.dp.roundToPx()
+            val p = m.measure(c.copy(minWidth = c.maxWidth + 2 * bleed, maxWidth = c.maxWidth + 2 * bleed))
+            layout(c.maxWidth, p.height) { p.place(-bleed, 0) }
+        }.height(20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxSize().clearAndSetSemantics { }.drawBehind {
             val step = 8.dp.toPx()
             var x = step / 2
             while (x < size.width) { drawCircle(hole, 2.dp.toPx(), Offset(x, size.height / 2)); x += step }
-        },
-    )
+        })
+        Text(
+            "Shared separately", style = Label, color = Muted,
+            modifier = Modifier.background(Ground).padding(horizontal = 10.dp),
+        )
+    }
 }
 
 @Composable
@@ -1199,19 +1227,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
 
             Spacer(Modifier.height(28.dp))
             SectionLabel("Transcript and summary language", Second)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container).padding(4.dp)) {
-                listOf("meeting" to "Meeting language", "english" to "English").forEach { (id, label) ->
-                    val on = outLang == id
-                    Text(
-                        label, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) OnAccent else Ink, textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                            .background(if (on) Accent else Color.Transparent)
-                            .clickable { outLang = id }
-                            .padding(vertical = 11.dp),
-                    )
-                }
-            }
+            Segments(listOf("meeting" to "Meeting language", "english" to "English"), outLang) { outLang = it }
             Text(
                 "English translates the transcript and writes the summary in English. The original wording is not kept.",
                 style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(top = 6.dp),
@@ -1219,19 +1235,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
 
             Spacer(Modifier.height(28.dp))
             SectionLabel("Theme", Second)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Container).padding(4.dp)) {
-                listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (id, label) ->
-                    val on = themeMode == id
-                    Text(
-                        label, style = MaterialTheme.typography.labelLarge,
-                        color = if (on) OnAccent else Ink, textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                            .background(if (on) Accent else Color.Transparent)
-                            .clickable { themeMode = id; Store.setTheme(ctx, id) }
-                            .padding(vertical = 11.dp),
-                    )
-                }
-            }
+            Segments(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), themeMode) { themeMode = it; Store.setTheme(ctx, it) }
 
             Spacer(Modifier.height(32.dp))
             SectionLabel("Privacy", Second)
@@ -1245,6 +1249,26 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
 }
 
 /* ───────────────────────────── helpers ───────────────────────────── */
+
+/** Material segmented buttons in the letter's ink: pill ends, the chosen segment filled blue. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Segments(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, (id, label) ->
+            SegmentedButton(
+                selected = selected == id,
+                onClick = { onPick(id) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = Accent, activeContentColor = OnAccent, activeBorderColor = Accent,
+                    inactiveContainerColor = Color.Transparent, inactiveContentColor = Accent, inactiveBorderColor = Accent,
+                ),
+                label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+            )
+        }
+    }
+}
 
 /** The model returns markdown. Render the three things it emits; never ship asterisks. */
 @Composable

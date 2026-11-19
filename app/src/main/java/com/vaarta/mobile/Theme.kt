@@ -39,26 +39,26 @@ import kotlin.math.floor
    the language, a round postmark that carries the date and length, and one red for what is live.
    Blue ink is the key: everything you can press and every stamp mark. Red prints only live and destructive.
    Contrast on the ground, light / dark: Ink 12.4 / 14.9 · Muted 5.4 / 6.9 · Blue ink 7.7 / 8.9 · Red 4.6 / 5.9
-   · OnAccent on Accent 10.1 / 8.9 · Blue on the stamp 9.6 / 7.3. */
+   · OnAccent on Accent 10.1 / 8.9 · Blue on the stamp 9.6 / 7.5. */
 data class Palette(
     val ground: Color, val container: Color, val containerHigh: Color,
     val ink: Color, val muted: Color, val rule: Color, val outline: Color,
     val accent: Color, val onAccent: Color, val accentSoft: Color, val onAccentSoft: Color,
-    val second: Color, val danger: Color, val live: Color, val stamp: Color,
+    val second: Color, val danger: Color, val live: Color, val stamp: Color, val onStamp: Color,
 )
 
 private val Light = Palette(
     ground = Color(0xFFD3E3EC), container = Color(0xFFE6EFF4), containerHigh = Color(0xFFC3D6E1),
     ink = Color(0xFF132036), muted = Color(0xFF465A70), rule = Color(0xFFA9C0CF), outline = Color(0xFF6F869A),
     accent = Color(0xFF23407A), onAccent = Color(0xFFFFFFFF), accentSoft = Color(0xFF23407A), onAccentSoft = Color(0xFFFFFFFF),
-    second = Color(0xFF23407A), danger = Color(0xFFB8301F), live = Color(0xFFB8301F), stamp = Color(0xFFF7FAFC),
+    second = Color(0xFF23407A), danger = Color(0xFFB8301F), live = Color(0xFFB8301F), stamp = Color(0xFFF7FAFC), onStamp = Color(0xFF23407A),
 )
 
 private val Dark = Palette(
     ground = Color(0xFF0E1824), container = Color(0xFF15222F), containerHigh = Color(0xFF1F3042),
     ink = Color(0xFFE3ECF2), muted = Color(0xFF93A3B4), rule = Color(0xFF253546), outline = Color(0xFF5F7488),
     accent = Color(0xFF9DB8E8), onAccent = Color(0xFF0E1824), accentSoft = Color(0xFF9DB8E8), onAccentSoft = Color(0xFF0E1824),
-    second = Color(0xFF9DB8E8), danger = Color(0xFFF06A5C), live = Color(0xFFF06A5C), stamp = Color(0xFF1B2A3A),
+    second = Color(0xFF9DB8E8), danger = Color(0xFFF06A5C), live = Color(0xFFF06A5C), stamp = Color(0xFFB9CBDD), onStamp = Color(0xFF1B3263),
 )
 
 private val LocalPalette = staticCompositionLocalOf { Light }
@@ -82,6 +82,8 @@ val Danger: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.d
 val Live: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.live
 /** The white stamp paper. */
 val Stamp: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.stamp
+/** The stamp's printed letter. The stamp stays pale in dark too, so this stays dark blue. */
+val OnStamp: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onStamp
 
 /** The system sans (Roboto, with the platform Noto faces for every Indian script) sets titles, labels, figures. */
 private val Sans = FontFamily.Default
@@ -113,10 +115,10 @@ val LabelKey = TextStyle(
     letterSpacing = 0.2.sp,
 )
 
-/** The recording timer: large, light, tabular. */
+/** The recording timer: the letter's length, set like the postmark figures: semibold, tabular. */
 val Total = TextStyle(
-    fontFamily = Sans, fontWeight = FontWeight.Light, fontSize = 56.sp, lineHeight = 62.sp,
-    letterSpacing = (-1).sp, fontFeatureSettings = "tnum",
+    fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 56.sp, lineHeight = 62.sp,
+    letterSpacing = (-0.5).sp, fontFeatureSettings = "tnum",
 )
 
 private fun typography(letter: FontFamily) = Typography(

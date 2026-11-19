@@ -12,7 +12,7 @@ assumption. Many users will read the Devanagari/Punjabi/Tamil label before the E
 ## Surface mode
 
 **Operate.** Every screen exists to complete a task: start, stop, find, read, share. Brand shows
-through precise detail (bilingual wordmark, native-script language labels, warm saffron on ink),
+through precise detail (bilingual wordmark, native-script language labels, blue ink on pale blue letter paper, a stamp for the language and a postmark for the date),
 never through invented navigation.
 
 ## Job to be done

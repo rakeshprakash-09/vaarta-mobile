@@ -15,7 +15,7 @@ replaces v6 "The Specimen Sheet" (grey stock, mono labels), which the user found
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | `Ground` (background/surface) | `#D3E3EC` | `#0E1824` | the letter paper; top bars, status and nav bars, stamp holes |
-| `Container` (surfaceContainer) | `#E6EFF4` | `#15222F` | summary letter panel, recording bar, dialogs, segmented rows |
+| `Container` (surfaceContainer) | `#E6EFF4` | `#15222F` | summary letter panel, recording bar, dialogs |
 | `ContainerHigh` | `#C3D6E1` | `#1F3042` | banners |
 | `Ink` (onSurface) | `#132036` | `#E3ECF2` | body text, titles, letter text |
 | `Muted` (onSurfaceVariant) | `#465A70` | `#93A3B4` | snippets, helper copy, count line, a pending postmark |
@@ -26,10 +26,11 @@ replaces v6 "The Specimen Sheet" (grey stock, mono labels), which the user found
 | `AccentSoft` / `OnAccentSoft` | = Accent / OnAccent | = Accent / OnAccent | the selected chip is filled ink |
 | `Second` (secondary) | `#23407A` | `#9DB8E8` | marks you do not press: stamp letter, inked postmark, section heads |
 | `Danger` / `Live` (error) | `#B8301F` | `#F06A5C` | the recording dot and label, Delete, errors, the splash postmark |
-| `Stamp` | `#F7FAFC` | `#1B2A3A` | the stamp paper |
+| `Stamp` | `#F7FAFC` | `#B9CBDD` | the stamp paper: pale in both themes, so it still reads as a stamp |
+| `OnStamp` | `#23407A` | `#1B3263` | the stamp's printed letter |
 
 Contrast on the ground, light / dark: Ink 12.4 / 14.9 · Muted 5.4 / 6.9 · blue ink 7.7 / 8.9 · red 4.6 / 5.9
-· OnAccent on Accent 10.1 / 8.9 · blue on the stamp 9.6 / 7.3. Rules: blue ink is the key and the mark;
+· OnAccent on Accent 10.1 / 8.9 · OnStamp on the stamp 9.6 / 7.5. Rules: blue ink is the key and the mark;
 red never decorates. Tokens live in `Theme.kt` as a `Palette` per theme behind `VaartaTheme`.
 
 ## Type — the letter and the label
@@ -45,13 +46,13 @@ system face. Tiro has Regular only: never bold it. Licences in `licenses/`.
 
 | Role | Size / weight | Used for |
 |---|---|---|
-| `displayMedium` (`Total`) | 56 sans Light, `tnum`, fitted to the page | the recording timer |
+| `displayMedium` (`Total`) | 56 sans SemiBold, `tnum`, fitted to the page | the recording timer, set like the postmark figures |
 | `headlineMedium` | 30 Tiro | the wordmark (42 on the splash) |
 | `titleLarge` | 20 sans SemiBold | dialog and screen titles |
 | `titleMedium` | 16 sans Medium | meeting title, language row |
 | `bodyLarge` | 17 / 27 Tiro | summary, transcript and log text |
 | `bodyMedium` / `bodySmall` | 14 / 13 sans | snippets, helper copy |
-| `labelLarge` | 15 sans Medium | chips, segmented rows, the group chip |
+| `labelLarge` | 15 sans Medium | chips, segmented buttons, the group chip |
 | `labelMedium` | 12 sans SemiBold, +1 tracking, caps | section heads (`FINANCE`, `SUMMARY`, `TRANSCRIPT`) |
 | `labelSmall` | 11.5 sans Medium, `tnum` | postmark figures, transcript paragraph numbers |
 | `Label` | 12.5 sans Medium, +0.6 tracking, `tnum` | count line, total length, `RECORDING`, status |
@@ -60,10 +61,11 @@ system face. Tiro has Regular only: never bold it. Licences in `licenses/`.
 ## Layout
 
 - **Home is a stack of letters.** Tiro wordmark in blue top-left, settings top-right, then one line:
-  `5 recordings` left, total length right, in `Muted`. Then pill filter chips and the sections. No logo in
+  `5 recordings` left, total length right, in `Muted`. Then pill filter chips, an "Edit groups" pencil button set apart
+  from them, and the sections. No logo in
   the header and no script strip: the 12 scripts live on the splash.
 - **Rows:** a 38 × 44 dp white stamp with perforated edges holds the first grapheme of the language's native
-  name in Tiro blue (हि, த, En; a mic where the language is unknown). Then the title (titleMedium, 2 lines)
+  name in Tiro, `OnStamp` ink (हि, த, En; a mic where the language is unknown). Then the title (titleMedium, 2 lines)
   and one muted snippet. On the right, the postmark: a ring tilted −8° with the length over the date
   (`30:04` / `10 NOV`). The ring is solid blue when the summary is ready and dashed `Muted` until then; its
   content description says which. One `Rule` line closes every row.
@@ -72,15 +74,15 @@ system face. Tiro has Regular only: never bold it. Licences in `licenses/`.
 - **Chips:** Material filter chips, pill shape, blue border and label. Selected = filled blue with a check.
 - **Meeting page:** title and `Tue 10 Nov, 10:50 AM · 30:04` in the top bar; the group as an outlined pill;
   the summary on one `Container` letter panel (6 dp, no border) with blue caps section heads and blue dots on
-  the first line's x-height; then the **perforation**, a row of `Rule` holes; then the `TRANSCRIPT` head with
+  the first line's x-height; then the **perforation**, a row of `Rule` holes edge to edge with a centred
+  `Shared separately` cue; then the `TRANSCRIPT` head with
   its own share button and a chevron. The transcript is collapsed on open; its paragraphs keep margin numbers.
 - **Two share sheets, never one.** The top bar shares the summary; the transcript header shares the record.
 - **Recording:** red dot + `RECORDING`, the fitted timer, a rule, 24 blue level bars, the live log in Tiro,
   and a 72 dp round blue STOP with a level halo, bottom centre where the Record pill was.
 - **The recording bar:** on every screen but the live log while recording: `Container` bar, red dot,
   `RECORDING`, elapsed time, status, and a blue pill **Stop**. Tap the bar for the log.
-- **Settings:** blue caps section labels, outlined key field, language row on a `Container` panel, segmented
-  rows with a filled blue segment, full-width blue Save. Delete asks once (Delete / Keep).
+- **Settings:** blue caps section labels, outlined key field, language row on a `Container` panel, Material segmented buttons (pill ends, the chosen segment filled blue), full-width blue Save. Delete asks once (Delete / Keep).
 - 48 dp minimum touch targets; 20 dp side gutters.
 
 ## Motion
@@ -89,7 +91,8 @@ system face. Tiro has Regular only: never bold it. Licences in `licenses/`.
   (5 dp, 40 ms stagger for the first eight), new log entries, splash stamps.
 - **Containers move** on Material emphasized easing (`Emphasized`): the Record pill grows into the live log
   (scale 0.6, 380 ms) and back (240 ms); Meeting and Settings push in from the right; the recording bar appears.
-- **The postmark lands** once, on the splash: scale 1.5 → 1 over 300 ms, emphasized.
+- **The postmark lands**: scale 1.5 → 1 over 300 ms, emphasized. On the splash, and on a Home row when its
+  summary arrives (Home refreshes when summarizing starts, so the new row shows a dashed postmark first).
 - While live, the red dot breathes 100% ↔ 45%; the halo and 24 bars follow the real mic level on soft springs.
   Android "Remove animations" cuts entrances, the pulse and the splash motion; the level keeps moving (data).
 

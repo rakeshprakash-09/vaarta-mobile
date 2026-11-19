@@ -70,7 +70,7 @@ fun Splash(onDone: () -> Unit) {
                             // Each stamp is pressed down in two steps, 50 ms after the one before it.
                             val a = floor(((t.value - STAMP_GAP * i) / STAMP_MS).coerceIn(0f, 1f) * 2f) / 2f
                             StampMark(Modifier.size(width = 58.dp, height = 66.dp).graphicsLayer { alpha = a }) {
-                                Text(SCRIPT_KA[i], style = MaterialTheme.typography.bodyLarge.copy(fontSize = 26.sp, lineHeight = 32.sp), color = Second)
+                                Text(SCRIPT_KA[i], style = MaterialTheme.typography.bodyLarge.copy(fontSize = 26.sp, lineHeight = 32.sp), color = OnStamp)
                             }
                         }
                     }
