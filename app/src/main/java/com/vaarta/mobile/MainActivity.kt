@@ -442,9 +442,24 @@ private fun HomeScreen(
                         Text(filter.ifEmpty { "All" }, style = MaterialTheme.typography.labelLarge, color = Accent, maxLines = 1)
                         Icon(Icons.Default.KeyboardArrowDown, "Choose group", tint = Accent)
                     }
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    DropdownMenu(
+                        expanded = open, onDismissRequest = { open = false },
+                        modifier = Modifier.background(Container),
+                    ) {
                         (listOf("") + groups).forEach { g ->
-                            DropdownMenuItem(text = { Text(g.ifEmpty { "All" }) }, onClick = { onFilter(g); open = false })
+                            val on = g == filter
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        g.ifEmpty { "All" }, style = MaterialTheme.typography.bodyLarge,
+                                        color = if (on) Accent else Ink, fontWeight = if (on) FontWeight.SemiBold else null,
+                                    )
+                                },
+                                trailingIcon = if (on) {
+                                    { Icon(Icons.Default.Check, null, Modifier.size(18.dp), tint = Accent) }
+                                } else null,
+                                onClick = { onFilter(g); open = false },
+                            )
                         }
                     }
                 }
