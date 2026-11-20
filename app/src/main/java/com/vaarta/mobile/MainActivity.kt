@@ -36,7 +36,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -75,8 +75,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -431,13 +432,23 @@ private fun HomeScreen(
                 }
             }
             if (groups.isNotEmpty()) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GroupChip("All", filter.isEmpty()) { onFilter("") }
-                groups.forEach { g -> GroupChip(g, filter == g) { onFilter(g) } }
-                // Editing groups is an action, not a filter: an icon button, set apart from the chips.
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { open = true }, border = BorderStroke(1.dp, Accent)) {
+                        Text(filter.ifEmpty { "All" }, style = MaterialTheme.typography.labelLarge, color = Accent, maxLines = 1)
+                        Icon(Icons.Default.KeyboardArrowDown, "Choose group", tint = Accent)
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        (listOf("") + groups).forEach { g ->
+                            DropdownMenuItem(text = { Text(g.ifEmpty { "All" }) }, onClick = { onFilter(g); open = false })
+                        }
+                    }
+                }
+                // Editing groups is an action, not a filter: an icon button, set apart from the dropdown.
                 IconButton(onClick = { manage = true }) { Icon(Icons.Default.Edit, "Edit groups", tint = Accent) }
             }
             if (note.isNotBlank()) Banner(note)
@@ -511,24 +522,6 @@ private fun GroupHeader(label: String, count: Int, collapsed: Boolean, onToggle:
             tint = Second, modifier = Modifier.size(18.dp),
         )
     }
-}
-
-@Composable
-private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        shape = CircleShape,
-        label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
-        leadingIcon = if (selected) {
-            { Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }
-        } else null,
-        colors = FilterChipDefaults.filterChipColors(
-            labelColor = Accent,
-            selectedContainerColor = AccentSoft, selectedLabelColor = OnAccentSoft, selectedLeadingIconColor = OnAccentSoft,
-        ),
-        border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected, borderColor = Accent),
-    )
 }
 
 /** Add, rename and delete. A group holds no recordings of its own, so deleting one only clears labels. */
