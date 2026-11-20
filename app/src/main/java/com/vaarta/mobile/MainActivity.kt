@@ -1065,26 +1065,29 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 onClose = { picking = false },
             )
 
-            when {
-                cur.summary.isNotBlank() -> Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Container).padding(18.dp),
-                ) {
-                    val opensWithHeading = remember(cur.summary) {
-                        cur.summary.lines().firstOrNull { it.isNotBlank() }?.let { isHeading(it.trim()) } ?: false
-                    }
-                    if (!opensWithHeading) SectionLabel("SUMMARY", Second)
-                    SelectionContainer { SummaryBody(cur.summary) }
+            val generate = {
+                busy = true; err = ""
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) { runCatching { Gemini.summarize(Store.apiKey(ctx), cur.transcript, Store.outLang(ctx) == "english") } }
+                    res.onSuccess { s -> val upd = cur.copy(summary = s); Store.save(ctx, upd); m = upd; onChanged() }
+                        .onFailure { err = "Couldn't summarise: ${it.message?.take(120) ?: "network error"}. Try again." }
+                    busy = false
                 }
-                cur.transcript.isNotBlank() -> FilledTonalButton(onClick = {
-                    busy = true; err = ""
-                    scope.launch {
-                        val res = withContext(Dispatchers.IO) { runCatching { Gemini.summarize(Store.apiKey(ctx), cur.transcript, Store.outLang(ctx) == "english") } }
-                        res.onSuccess { s -> val upd = cur.copy(summary = s); Store.save(ctx, upd); m = upd; onChanged() }
-                            .onFailure { err = "Couldn't summarise: ${it.message?.take(120) ?: "network error"}. Try again." }
-                        busy = false
-                    }
-                }, enabled = !busy) { Text(if (busy) "Summarising…" else "Summarise this meeting") }
             }
+            if (cur.summary.isNotBlank()) Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Container).padding(18.dp),
+            ) {
+                val opensWithHeading = remember(cur.summary) {
+                    cur.summary.lines().firstOrNull { it.isNotBlank() }?.let { isHeading(it.trim()) } ?: false
+                }
+                if (!opensWithHeading) SectionLabel("SUMMARY", Second)
+                SelectionContainer { SummaryBody(cur.summary) }
+            }
+            // TEMP: remove the regenerate label once the new summary prompt is tested.
+            if (cur.transcript.isNotBlank()) FilledTonalButton(
+                onClick = { generate() }, enabled = !busy,
+                modifier = if (cur.summary.isNotBlank()) Modifier.padding(top = 8.dp) else Modifier,
+            ) { Text(if (busy) "Summarising…" else if (cur.summary.isBlank()) "Summarise this meeting" else "Regenerate summary (test)") }
             if (err.isNotBlank()) Text(err, style = MaterialTheme.typography.bodySmall, color = Danger, modifier = Modifier.padding(top = 8.dp))
 
             // The perforation: the summary and the transcript are torn apart and shared apart.
