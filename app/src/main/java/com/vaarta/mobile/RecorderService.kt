@@ -59,6 +59,8 @@ class RecorderService : Service() {
         val level = MutableStateFlow(0f)
         val elapsedSec = MutableStateFlow(0)
         val status = MutableStateFlow("")
+        /** Audio has stopped; the tail is being flushed, translated and summarised. The mic is off. */
+        val finishing = MutableStateFlow(false)
         val stalled = MutableStateFlow(false)   // socket is down or rejected: nothing is being transcribed
 
         fun start(c: Context) =
@@ -76,10 +78,18 @@ class RecorderService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> if (job == null) begin()
-            ACTION_STOP -> running = false
+            ACTION_START -> if (job == null && !finishing.value) begin()
+            ACTION_STOP -> if (running) stopNow()
         }
         return START_NOT_STICKY
+    }
+
+    /** Stop is felt at once: the mic screen closes now, and the slow work (flush, summary) runs behind it. */
+    private fun stopNow() {
+        running = false
+        finishing.value = true
+        status.value = "Finishing…"
+        recording.value = false
     }
 
     private fun begin() {
@@ -214,7 +224,7 @@ class RecorderService : Service() {
             val chunk = if (n == block.size) block.copyOf() else block.copyOf(n)
             if (spool != null) runCatching { spool.write(chunk, chunk.size) }   // disk first, socket second
             blocks.trySend(chunk)
-            if (samples / RATE >= MAX_SEC) running = false   // cap hit: the normal stop path saves and summarises
+            if (samples / RATE >= MAX_SEC && running) stopNow()   // cap hit: the normal stop path saves and summarises
         }
         rec.stop()
         rec.release()
@@ -270,6 +280,7 @@ class RecorderService : Service() {
         if (m.summary.isNotBlank()) spoolFile(m.id).delete()
         status.value = if (m.transcript.isBlank()) "No speech detected" else "Saved"
         recording.value = false
+        finishing.value = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -322,6 +333,7 @@ class RecorderService : Service() {
         running = false
         scope.cancel()
         recording.value = false
+        finishing.value = false
         super.onDestroy()
     }
 }

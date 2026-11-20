@@ -227,6 +227,7 @@ private fun Root() {
     val recording by RecorderService.recording.collectAsState()
     val elapsed by RecorderService.elapsedSec.collectAsState()
     val status by RecorderService.status.collectAsState()
+    val finishing by RecorderService.finishing.collectAsState()
     val stalled by RecorderService.stalled.collectAsState()
     val committed by RecorderService.liveText.collectAsState()
     val spoken by RecorderService.interim.collectAsState()
@@ -234,6 +235,9 @@ private fun Root() {
 
     // The meeting is saved before its summary: show it, postmark dashed, while the summary is written.
     LaunchedEffect(status) { if (status == "Summarizing…" && screen !is Screen.Record) refresh() }
+
+    // Load the list on entry, whatever is running: opening onto a live recording must not leave Home blank.
+    LaunchedEffect(Unit) { refresh() }
 
     LaunchedEffect(recording) {
         if (!recording) {
@@ -300,7 +304,7 @@ private fun Root() {
                         filter = filter,
                         note = note,
                         status = status,
-                        recording = recording,
+                        recording = recording || finishing,   // no new recording until the last one is saved
                         onFilter = { filter = it },
                         onChanged = { refresh() },
                         onOpen = { screen = Screen.Detail(it) },
