@@ -73,6 +73,10 @@ object Store {
     fun outLang(c: Context) = prefs(c).getString("out_lang", "meeting").orEmpty()
     fun setOutLang(c: Context, v: String) = prefs(c).edit().putString("out_lang", v).apply()
 
+    /** The one-time "going back keeps recording" tip on the recording screen. */
+    fun backTipSeen(c: Context) = prefs(c).getBoolean("back_tip_seen", false)
+    fun setBackTipSeen(c: Context) = prefs(c).edit().putBoolean("back_tip_seen", true).apply()
+
     /** "system", "light" or "dark". */
     fun theme(c: Context) = prefs(c).getString("theme", "system").orEmpty()
     fun setTheme(c: Context, t: String) = prefs(c).edit().putString("theme", t).apply()

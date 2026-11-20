@@ -1,9 +1,7 @@
 package com.vaarta.mobile
 
 import android.app.Activity
-import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -29,7 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -85,23 +85,22 @@ val Stamp: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.st
 /** The stamp's printed letter. The stamp stays pale in dark too, so this stays dark blue. */
 val OnStamp: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.onStamp
 
-/** The system sans (Roboto, with the platform Noto faces for every Indian script) sets titles, labels, figures. */
-private val Sans = FontFamily.Default
+/** The label voice: Plus Jakarta Sans (OFL), variable weight. Indian scripts fall to the platform Noto faces. */
+@OptIn(ExperimentalTextApi::class)
+private val Sans = FontFamily(
+    listOf(400 to FontWeight.Normal, 500 to FontWeight.Medium, 600 to FontWeight.SemiBold).map { (w, fw) ->
+        Font(R.font.plus_jakarta_sans, fw, variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    },
+)
 
-/**
- * The letter voice: Tiro (Tiro Typeworks, OFL). Tiro Devanagari Hindi carries Latin and Devanagari, Tiro Tamil
- * carries Tamil, and every other script takes the system serif (Noto Serif). Regular only; never bold it.
- * shortcut: Android 8–9 has no custom fallback chain, so Tamil there uses the system face; fine at minSdk 26.
- */
-private fun letterFamily(ctx: Context): FontFamily {
-    if (Build.VERSION.SDK_INT < 29) return FontFamily(Font(R.font.tiro_devanagari))
-    fun fam(id: Int) = android.graphics.fonts.FontFamily.Builder(android.graphics.fonts.Font.Builder(ctx.resources, id).build()).build()
-    val tf = android.graphics.Typeface.CustomFallbackBuilder(fam(R.font.tiro_devanagari))
-        .addCustomFallback(fam(R.font.tiro_tamil))
-        .setSystemFallback("serif")
-        .build()
-    return FontFamily(androidx.compose.ui.text.font.Typeface(tf))
-}
+/** The letter voice: Noto Sans Devanagari (OFL) carries Latin-looking digits and Devanagari; other scripts fall to the system. */
+private val Letter = FontFamily(Font(R.font.noto_sans_devanagari, FontWeight.Normal))
+
+/** The wordmark: Baloo 2 SemiBold (OFL), Latin letters only. */
+@OptIn(ExperimentalTextApi::class)
+private val Wordmark = FontFamily(
+    Font(R.font.baloo2, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+)
 
 /** Field labels: short, tabular, lightly tracked. Dates, lengths, the recording state. */
 val Label = TextStyle(
@@ -121,9 +120,9 @@ val Total = TextStyle(
     letterSpacing = (-0.5).sp, fontFeatureSettings = "tnum",
 )
 
-private fun typography(letter: FontFamily) = Typography(
+private fun typography(letter: FontFamily = Letter) = Typography(
     displayMedium = Total,
-    headlineMedium = TextStyle(fontFamily = letter, fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 36.sp),
+    headlineMedium = TextStyle(fontFamily = Wordmark, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 36.sp),
     titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
     titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 21.sp),
     bodyLarge = TextStyle(fontFamily = letter, fontWeight = FontWeight.Normal, fontSize = 17.sp, lineHeight = 27.sp),
@@ -169,7 +168,7 @@ fun VaartaTheme(content: @Composable () -> Unit) {
         val res = base.createConfigurationContext(cfg).resources
         object : android.content.ContextWrapper(base) { override fun getResources() = res }
     }
-    val type = remember(base) { typography(letterFamily(base)) }
+    val type = remember { typography() }
     val view = LocalView.current
     SideEffect {
         val w = (base as? Activity)?.window ?: return@SideEffect
