@@ -199,22 +199,28 @@ object Gemini {
         "Translate this meeting transcript into English. Keep the paragraph breaks. " +
             "Output the translation only, no preamble. Do not add or drop content."
 
-    private fun summaryPrompt(english: Boolean) = SUMMARY_PROMPT.replace(
-        "Reply in the same language as the transcript, including the section headings.",
-        if (english) "Reply in English, including the section headings."
-        else "Reply in the same language as the transcript, including the section headings.",
-    )
+    internal fun summaryPrompt(english: Boolean) =
+        (if (english) "Reply in English, including the section headings. "
+        else "Reply in the same language as the transcript, including the section headings. ") + SUMMARY_BODY
 
-    private const val SUMMARY_PROMPT =
-        "You are a meeting assistant. Reply in the same language as the transcript, including the section headings. " +
-            "Output markdown only, no preamble, be terse.\n" +
-            "Sections, in this order:\n" +
-            "## Summary - 3-6 bullets on what was discussed and decided.\n" +
-            "## Next steps - `- [owner] task (deadline)` lines; drop [owner] or (deadline) if not stated.\n" +
-            "## Open points - unresolved questions, disagreements, or items waiting on someone.\n" +
+    // The app draws one line at a time: no nested bullets, numbers, tables or label-only lines.
+    // The first Summary bullet becomes the Home card headline (cut at 160 chars), so it stays short.
+    private const val SUMMARY_BODY =
+        "You are a meeting assistant. Write notes so a person who missed the meeting can act on them without the transcript. " +
+            "Be specific, not terse. Output markdown only, no preamble.\n" +
+            "Format rules: every content line is one `- ` bullet. Put all detail inside that one line. " +
+            "No nested bullets, no numbered lists, no tables, no bold, no label-only lines.\n" +
+            "Sections, in this order, each heading starting with `## `:\n" +
+            "## Summary - First bullet: the gist in under 100 characters. Then one bullet per subject discussed: " +
+            "what was said or concluded, and why if stated. Start a decision with `Decided:`. " +
+            "Keep figures, names, dates and amounts exactly as spoken.\n" +
+            "## Action items - one line each: `- [Owner] Verb-first task and its concrete deliverable (by deadline). Context or dependency, if stated.` " +
+            "Use `[Unassigned]` when no owner was named. Drop `(by deadline)` when none was stated.\n" +
+            "## Open points - one line each: the open question or disagreement, who or what it waits on, " +
+            "and what would settle it, if anyone said.\n" +
             "If the discussion covers two or more distinct topics, start each topic with " +
             "`# <short topic name>` and put the three sections under it. With one topic, do not add a topic line.\n" +
-            "Omit any empty section. Use only facts from the transcript; never invent owners or dates."
+            "Omit any empty section. Use only facts from the transcript. Never invent owners, deadlines, figures or reasons."
 }
 
 /** One server frame, flattened. Empty fields mean the frame carried nothing for the UI. */

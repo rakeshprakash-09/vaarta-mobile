@@ -9,7 +9,7 @@ class ShareTextTest {
     private val m = Meeting(
         id = "1", title = "Q3 review", createdAt = 1_700_000_000_000L, durationSec = 1804, lang = "hi-IN",
         transcript = "TRANSCRIPT LINE ONE\n\nTRANSCRIPT LINE TWO",
-        summary = "## Summary\n- Revenue up\n\n## Next steps\n- [Rakesh] send deck (Fri)\n\n## Open points\n- Headcount",
+        summary = "## Summary\n- Revenue up\n\n## Action items\n- [Rakesh] send deck (Fri)\n\n## Open points\n- Headcount",
     )
 
     @Test

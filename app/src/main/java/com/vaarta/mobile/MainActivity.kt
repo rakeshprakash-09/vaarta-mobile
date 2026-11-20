@@ -1002,7 +1002,7 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 actions = {
                     IconButton(onClick = { renaming = true }) { Icon(Icons.Default.Edit, "Rename", tint = Ink) }
                     IconButton(onClick = {
-                        // Summary, next steps and open points only. The transcript has its own button.
+                        // Summary, action items and open points only. The transcript has its own button.
                         m?.let {
                             if (it.summary.isBlank()) err = "No summary yet — nothing to share. Summarise this meeting first."
                             else share(ctx, "Share summary", summaryText(it))
@@ -1337,7 +1337,7 @@ private fun headlineOf(m: Meeting): String {
 private fun fmtDur(s: Int): String = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 
 /* ── sharing ──
- * Two sheets, never one: the summary carries Summary, next steps and open points; the transcript
+ * Two sheets, never one: the summary carries Summary, action items and open points; the transcript
  * is the raw record and goes only through its own button. */
 
 /** The summary alone. The date line says which meeting this is. */
