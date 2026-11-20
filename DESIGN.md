@@ -33,16 +33,15 @@ Contrast on the ground, light / dark: Ink 12.4 / 14.9 · Muted 5.4 / 6.9 · blue
 · OnAccent on Accent 10.1 / 8.9 · OnStamp on the stamp 9.6 / 7.5. Rules: blue ink is the key and the mark;
 red never decorates. Tokens live in `Theme.kt` as a `Palette` per theme behind `VaartaTheme`.
 
-## Type — the letter and the label
+## Type — three faces (changed 2026-11-20)
 
 | Voice | Face | Where |
 |---|---|---|
-| The letter | **Tiro Devanagari Hindi** + **Tiro Tamil** (Tiro Typeworks, OFL, 423 + 197 KB) | wordmark, summary, transcript, live log, stamp letters |
-| The label | system sans (Roboto, with the platform Noto faces for Indian scripts) | titles, labels, chips, figures, the timer |
+| The wordmark | **Baloo 2** SemiBold (OFL), Latin only: the name is `Vaarta`, no Devanagari | wordmark (`headlineMedium`, 42 on the splash) |
+| The letter | **Noto Sans Devanagari** (OFL); other scripts fall to the system face | summary, transcript, live log, stamp letters |
+| The label | **Plus Jakarta Sans** (OFL), variable weight 400/500/600 | titles, labels, chips, figures, the timer |
 
-The letter family is one Android `Typeface.CustomFallbackBuilder` chain (API 29+): Tiro Devanagari (Latin +
-Devanagari), then Tiro Tamil, then the system serif for every other script. On Android 8–9 Tamil falls to the
-system face. Tiro has Regular only: never bold it. Licences in `licenses/`.
+Fonts are variable files in `res/font` (Compose `FontVariation`). Licences in `licenses/`. Tiro was dropped.
 
 | Role | Size / weight | Used for |
 |---|---|---|
@@ -78,7 +77,7 @@ system face. Tiro has Regular only: never bold it. Licences in `licenses/`.
   `Shared separately` cue; then the `TRANSCRIPT` head with
   its own share button and a chevron. The transcript is collapsed on open; its paragraphs keep margin numbers.
 - **Two share sheets, never one.** The top bar shares the summary; the transcript header shares the record.
-- **Recording:** red dot + `RECORDING`, the fitted timer, a rule, 24 blue level bars, the live log in Tiro,
+- **Recording:** a back arrow top-left (recording continues; a one-time tip says so), then red dot + `RECORDING`, the fitted timer, a rule, 24 blue level bars, the live log in Tiro,
   and a 72 dp round blue STOP with a level halo, bottom centre where the Record pill was.
 - **The recording bar:** on every screen but the live log while recording: `Container` bar, red dot,
   `RECORDING`, elapsed time, status, and a blue pill **Stop**. Tap the bar for the log.
@@ -98,9 +97,9 @@ system face. Tiro has Regular only: never bold it. Licences in `licenses/`.
 
 ## Logo and icon
 
-The launcher icon is a white perforated stamp with a blue mic, on a solid blue field
+The launcher icon is a white perforated stamp with a blue speech bubble holding three dots, on a solid blue field
 (`ic_launcher_background` `#23407A`), inside the 66 dp safe zone. The themed icon
-(`ic_launcher_monochrome.xml`) is the stamp as a frame around the mic. `ic_logo.xml` (empty state) is the same
+(`ic_launcher_monochrome.xml`) is the stamp as a frame around the bubble. `ic_logo.xml` (empty state) is the same
 stamp on a rounded blue tile. Literal colours on purpose: the icon follows no theme. The sketch's red postmark
 ring was dropped from the icon: beside the Paisa icon (passbook + red ring) the two read as one family.
 

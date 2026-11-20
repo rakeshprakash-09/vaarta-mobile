@@ -296,7 +296,7 @@ private fun Root() {
                 label = "screen",
             ) { target ->
                 when (target) {
-                    Screen.Record -> RecordScreen(elapsed, status, committed.takeLast(5_000), spoken, level, motion, stalled, onStop = { RecorderService.stop(ctx) })
+                    Screen.Record -> RecordScreen(elapsed, status, committed.takeLast(5_000), spoken, level, motion, stalled, onStop = { RecorderService.stop(ctx) }, onBack = { screen = Screen.Home })
                     Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onSaved = { screen = Screen.Home; note = "" })
                     Screen.Home -> meetings?.let { loaded -> HomeScreen(
                         meetings = loaded,
@@ -811,7 +811,7 @@ private fun RoundAction(icon: Int, label: String, onClick: () -> Unit, halo: Flo
 /* ───────────────────────────── recording ───────────────────────────── */
 
 @Composable
-private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken: String, level: Float, motion: Boolean, stalled: Boolean, onStop: () -> Unit) {
+private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken: String, level: Float, motion: Boolean, stalled: Boolean, onStop: () -> Unit, onBack: () -> Unit) {
     val pulse = if (motion) rememberInfiniteTransition(label = "rec").animateFloat(
         1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot",
     ).value else 1f
@@ -827,13 +827,26 @@ private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken
     LaunchedEffect(entries.size, spoken) { if (entries.isNotEmpty() || spoken.isNotBlank()) scroll.animateScrollTo(scroll.maxValue) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        val ctx = LocalContext.current
+        var tip by remember { mutableStateOf(!Store.backTipSeen(ctx)) }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Back is a visible key: the recording carries on, and the tip says so once.
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to recordings. Recording continues.", tint = Accent) }
+            Spacer(Modifier.width(4.dp))
             // Stamp red, not the accent: the accent means "press me"; the dot means "the mic is on"
             Box(Modifier.size(10.dp).alpha(pulse).clip(CircleShape).background(Live))
             Spacer(Modifier.width(8.dp))
             Text("RECORDING", style = Label, color = Live)
             Spacer(Modifier.weight(1f))
             if (status.isNotBlank() && status != "Recording…") Text(status, style = Label, color = Muted)
+        }
+        if (tip) Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
+                .padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Go back any time. Recording keeps running.", style = MaterialTheme.typography.bodySmall, color = OnAccent, modifier = Modifier.weight(1f))
+            TextButton({ Store.setBackTipSeen(ctx); tip = false }) { Text("Got it", color = OnAccent, style = MaterialTheme.typography.labelLarge) }
         }
         if (stalled) Row(
             Modifier.fillMaxWidth().background(Danger.copy(alpha = 0.10f))
