@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Updates vaarta.md from the staged diff, then stages it. Never blocks a commit.
+# Skip once: SKIP_VAARTA_MD=1 git commit ...
+[ -n "$SKIP_VAARTA_MD" ] && exit 0
+[ -n "$VAARTA_HOOK" ] && exit 0   # recursion guard: claude may run git
+command -v claude >/dev/null || { echo "vaarta.md hook: claude not found, skipped"; exit 0; }
+
+root=$(git rev-parse --show-toplevel) && cd "$root" || exit 0
+staged=$(git diff --cached --name-only)
+# vaarta.md already staged: the author handled it.
+echo "$staged" | grep -qx 'vaarta.md' && exit 0
+# Only app-relevant paths count.
+echo "$staged" | grep -qE '^(app/|tools/|build\.gradle|settings\.gradle|gradle|README\.md|DESIGN\.md|PRODUCT\.md|docs/)' || exit 0
+
+echo "vaarta.md hook: checking if vaarta.md needs an update..."
+prompt='Read vaarta.md. The staged git diff is on stdin. Update vaarta.md ONLY if the diff changes something worth noting: purpose, users, stack, modules, data flow, status, open problems, or next steps. Ignore refactors, formatting, renames, comment edits, and test-only tweaks that change none of these. Remove open problems or next steps that this diff closes. Keep short sentences. Never add secrets or API keys. Edit only vaarta.md. If nothing is worth noting, change nothing. Reply with one line.'
+
+before=$(git hash-object vaarta.md 2>/dev/null)
+git diff --cached -- . ':!vaarta.md' | head -c 60000 \
+  | VAARTA_HOOK=1 claude -p "$prompt" --allowedTools "Read" "Edit" >/dev/null 2>&1 \
+  || { echo "vaarta.md hook: update failed, commit continues"; exit 0; }
+
+after=$(git hash-object vaarta.md 2>/dev/null)
+if [ "$before" != "$after" ]; then
+  git add vaarta.md && echo "vaarta.md hook: vaarta.md updated and staged"
+else
+  echo "vaarta.md hook: nothing worth noting"
+fi
+exit 0
