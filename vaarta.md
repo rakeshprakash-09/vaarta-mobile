@@ -28,6 +28,7 @@ The goal is one tap to record, then read the summary and share or delete it.
 - Version: 4.0 (`versionCode` 14).
 - Tests: JUnit on the JVM. 9 test files in `app/src/test`.
 - Tools: emulator scripts and a fake Gemini server in `tools/`.
+- WSL build: run `. tools/wsl-env.sh` first. It sets `JAVA_HOME` and `ANDROID_HOME`. The gitignored `keystore.properties` and `local.properties` point to the release key and the SDK. Build with `./gradlew testDebugUnitTest assembleRelease`. The release key is in `~/.hermes/keys` and is also on homebot.
 
 ## Main modules
 
@@ -57,7 +58,7 @@ Other files:
 3. Each block is written to `files/spool/<id>.pcm` first.
 4. The socket sender reads from the spool and streams to Gemini live STT.
 5. The server returns interim and final text. The transcript grows on screen.
-6. Each final is saved to disk, so a process kill keeps the text spoken so far.
+6. Each final is saved to disk, so a process kill keeps the text spoken so far. A final that extends the last paragraph replaces it, because the server can resend the running sentence.
 7. If the socket drops, the sender replays from the last sent offset at about 4x real time.
 8. The socket reopens every 9 minutes, or early on `goAway`. Each rotation commits the sentence in flight.
 9. On stop, the service flushes the final text and saves the meeting JSON.
@@ -72,13 +73,16 @@ Other files:
 - Recent work: a detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
 - Branch `main` is clean. The last merged pull request is #6.
 - Verified:
-  - JVM unit tests pass (24 tests, last run 2026-11-16).
+  - JVM unit tests pass (27 tests, last run 2026-11-22).
   - The signed release APK installs and launches on an API 34 emulator.
+  - A WSL build gives a signed release APK with the Vaarta key (SHA-256 `e1eb1d4f…`), the same key as on homebot.
   - An end-to-end recording passes against a fake Gemini endpoint.
   - The home screen works on a Galaxy S25 Ultra with group sections.
 
 ## Open problems
 
+- The growing-sentence fix in `Transcript.add()` passes a plain-JVM check, but it is not built into an APK. It is not tested on a phone. The raw server frames are not logged, so the cause is not confirmed.
+- A new sentence that starts with the whole previous sentence is merged into it by that fix.
 - No test on a real phone with a live API key and real Hinglish speech.
 - No test of socket-drop recovery against a real drop.
 - No test below the S25 Ultra. No test on Android 14 background-start rules for the service.
