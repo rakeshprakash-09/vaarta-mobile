@@ -28,4 +28,12 @@ class TranscriptTest {
     @Test fun blankIsIgnored() {
         assertNull(Transcript().add("   "))
     }
+
+    @Test fun growingSentenceReplacesTheLastParagraph() {
+        val t = Transcript()
+        t.add("Hey, Sri.")
+        t.add("Hey, Sri. Happy Friday.")
+        assertEquals("Hey, Sri. Happy Friday. How are you?", t.add("Hey, Sri. Happy Friday. How are you?"))
+        assertEquals("Hey, Sri. Happy Friday. How are you?\n\nFine.", t.add("Fine."))
+    }
 }

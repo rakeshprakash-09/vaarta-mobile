@@ -353,7 +353,11 @@ internal class Transcript {
         if (t.isEmpty()) return null
         if (!rescue && t == rescued) { rescued = ""; return null }
         rescued = if (rescue) t else ""
-        if (sb.isNotEmpty()) sb.append("\n\n")
+        // The server may resend the running sentence, longer each time: replace the last paragraph.
+        // shortcut: a real new sentence that starts with the whole last one is replaced too; rare, switch to server turn ids if it shows up.
+        val last = sb.lastIndexOf("\n\n").let { if (it < 0) 0 else it + 2 }
+        if (sb.length > last && t.length > sb.length - last && t.startsWith(sb.substring(last))) sb.setLength(last)
+        else if (sb.isNotEmpty()) sb.append("\n\n")
         sb.append(t)
         return sb.toString()
     }
