@@ -1091,11 +1091,9 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 if (!opensWithHeading) SectionLabel("SUMMARY", Second)
                 SelectionContainer { SummaryBody(cur.summary) }
             }
-            // TEMP: remove the regenerate label once the new summary prompt is tested.
-            if (cur.transcript.isNotBlank()) FilledTonalButton(
+            if (cur.transcript.isNotBlank() && cur.summary.isBlank()) FilledTonalButton(
                 onClick = { generate() }, enabled = !busy,
-                modifier = if (cur.summary.isNotBlank()) Modifier.padding(top = 8.dp) else Modifier,
-            ) { Text(if (busy) "Summarising…" else if (cur.summary.isBlank()) "Summarise this meeting" else "Regenerate summary (test)") }
+            ) { Text(if (busy) "Summarising…" else "Summarise this meeting") }
             if (err.isNotBlank()) Text(err, style = MaterialTheme.typography.bodySmall, color = Danger, modifier = Modifier.padding(top = 8.dp))
 
             // The perforation: the summary and the transcript are torn apart and shared apart.

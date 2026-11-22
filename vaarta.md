@@ -88,7 +88,6 @@ Other files:
 - Gemini covers 13 Indian languages. Tamil and Urdu are not in its list.
 - A long network outage plus a long meeting can leave "Finishing…" on screen for a long time.
 - No warning before the 4 h stop.
-- The "Regenerate summary (test)" button in `MainActivity.kt` is temporary. It must be removed or renamed.
 - The README is stale in places. It still describes the group filter as a chip row. The code now uses a dropdown.
 - The README says 8 suites and 24 tests. The test folder now holds 9 files, including `ShareTextTest` and `SummaryPromptTest`. Check the count.
 - The model names `gemini-3.5-transcribe-live` and `gemini-3.8-flash` are not checked against the public API.
@@ -103,10 +102,9 @@ Other files:
 1. Run a real test on a phone with a live API key.
 2. Test socket-drop recovery and Android 14 service rules.
 3. Test on a device below the S25 Ultra.
-4. Remove the temporary "Regenerate summary (test)" button, or make it a real feature.
-5. Update the README for the tag dropdown and the real test count.
-6. Add a pre-stop warning before the 4 h cap.
-7. Check the Gemini model names and language coverage against the public API.
-8. Before a public repo: add a LICENSE, add CI (`assembleDebug` and `testDebugUnitTest`), and re-scan the history for secrets.
+4. Update the README for the tag dropdown and the real test count.
+5. Add a pre-stop warning before the 4 h cap.
+6. Check the Gemini model names and language coverage against the public API.
+7. Before a public repo: add a LICENSE, add CI (`assembleDebug` and `testDebugUnitTest`), and re-scan the history for secrets.
 9. Decide how to treat the Windows companion app in the docs.
 10. Consider a `WakeLock` or a crash-safe audio buffer.
