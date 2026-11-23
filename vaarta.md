@@ -96,7 +96,7 @@ Other files:
 - No `WakeLock`. An aggressive battery manager can kill a long recording.
 - No speaker diarization. No offline transcription.
 - Gemini covers 13 Indian languages. Tamil and Urdu are not in its list. Sarvam auto-detects and covers more, including Tamil and Urdu.
-- The Sarvam path is not run against the real API. The WebSocket protocol, `session.end` handling and the `end` event come from the docs only. The `codemix` mode, the `max_tokens` caps (32768, or 16384 for the 32K-context conversations model), the `reasoning_effort` value on each model, and Hindi quality of the non-Sarvam models are untested.
+- Sarvam works on a Galaxy S25 Ultra (user test, 2026-11-23): live STT and summary. A summary with DeepSeek (`deepseekv4.1-flash-1017` family) also worked. Not checked: the GLM and Gemma models and `sarvam-105b-conversations`, the `max_tokens` caps (32768, or 16384 for the 32K-context conversations model), the `reasoning_effort` value on each model, long meetings, and Hindi quality of the non-Sarvam models.
 - The fake server in `tools/` speaks only the Gemini protocol.
 - A key saved before this change moves to encrypted storage on first read. A restored backup cannot decrypt it, and the user enters it again.
 - A long network outage plus a long meeting can leave "Finishing…" on screen for a long time.
@@ -112,7 +112,7 @@ Other files:
 
 ## Next steps
 
-1. Run a real test on a phone with a live API key, for both Gemini and Sarvam.
+1. Run a real test on a phone with a live API key for Gemini, and a long meeting on Sarvam.
 2. Test socket-drop recovery and Android 14 service rules.
 3. Test on a device below the S25 Ultra.
 4. Update the README for the tag dropdown and the real test count.
