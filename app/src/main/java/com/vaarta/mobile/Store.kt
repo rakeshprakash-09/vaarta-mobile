@@ -1,9 +1,17 @@
 package com.vaarta.mobile
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 data class Meeting(
     val id: String,
@@ -63,8 +71,33 @@ object Store {
 
     private fun prefs(c: Context) = c.getSharedPreferences("vaarta", Context.MODE_PRIVATE)
 
-    fun apiKey(c: Context) = prefs(c).getString("api_key", "").orEmpty()
-    fun setApiKey(c: Context, k: String) = prefs(c).edit().putString("api_key", k.trim()).apply()
+    /** One key per provider, encrypted with a device-bound Keystore key. It never leaves the phone. */
+    fun apiKey(c: Context, provider: String): String {
+        val p = prefs(c)
+        p.getString("key_$provider", "").orEmpty().takeIf { it.isNotEmpty() }?.let { return Secrets.open(it) }
+        // Before providers existed the Gemini key sat in plain text under "api_key": seal it once.
+        val old = if (provider == Providers.GEMINI) p.getString("api_key", "").orEmpty() else ""
+        if (old.isNotEmpty()) { setApiKey(c, provider, old); p.edit().remove("api_key").apply() }
+        return old
+    }
+
+    fun setApiKey(c: Context, provider: String, k: String) {
+        val t = k.trim()
+        prefs(c).edit().putString("key_$provider", if (t.isEmpty()) "" else Secrets.seal(t)).apply()
+    }
+
+    /** Provider and model per task: "stt" (live transcript) or "llm" (summary). A stale model falls back to the first. */
+    fun cfg(c: Context, task: String): Cfg {
+        val table = if (task == "stt") Providers.STT else Providers.LLM
+        val provider = prefs(c).getString("${task}_provider", Providers.GEMINI).orEmpty()
+            .takeIf { it in table } ?: Providers.GEMINI
+        val models = table.getValue(provider)
+        val model = prefs(c).getString("${task}_model", "").orEmpty().takeIf { it in models } ?: models.first()
+        return Cfg(provider, model, apiKey(c, provider))
+    }
+
+    fun setCfg(c: Context, task: String, provider: String, model: String) =
+        prefs(c).edit().putString("${task}_provider", provider).putString("${task}_model", model).apply()
 
     fun lang(c: Context) = prefs(c).getString("lang", "unknown").orEmpty()
     fun setLang(c: Context, l: String) = prefs(c).edit().putString("lang", l).apply()
@@ -115,4 +148,34 @@ object Store {
         setGroups(c, groups(c) - name)
         list(c).filter { it.group == name }.forEach { save(c, it.copy(group = "")) }
     }
+}
+
+/** AES-GCM with a key that lives in the Android Keystore. A sealed string is base64(iv + ciphertext). */
+private object Secrets {
+    private const val ALIAS = "vaarta_api_keys"
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build()
+            )
+        }.generateKey()
+    }
+
+    fun seal(s: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        return Base64.encodeToString(c.iv + c.doFinal(s.toByteArray()), Base64.NO_WRAP)
+    }
+
+    /** "" when the blob cannot be read (a restored backup has no matching Keystore key): the user re-enters it. */
+    fun open(s: String): String = runCatching {
+        val b = Base64.decode(s, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)) }
+        String(c.doFinal(b, 12, b.size - 12))
+    }.getOrDefault("")
 }

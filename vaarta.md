@@ -21,12 +21,14 @@ The goal is one tap to record, then read the summary and share or delete it.
 - UI: Jetpack Compose with Material 3.
 - Network: OkHttp (WebSocket and HTTP). Async work: kotlinx-coroutines.
 - Audio: `AudioRecord`, 16 kHz mono PCM, in a foreground service.
-- Speech to text: Gemini live STT (`gemini-3.5-transcribe-live`).
-- Summary: Gemini `gemini-3.8-flash` through `generateContent`.
+- Providers: the user picks one per task in Settings. Gemini or Sarvam AI.
+- Speech to text: live streaming over a WebSocket. Gemini `gemini-3.5-transcribe-live`, or Sarvam `saaras:v4` / `saaras:v3-realtime` (realtime endpoint, `codemix` mode, language always auto-detected: the spoken-language setting is ignored).
+- Summary and translation: Gemini `gemini-3.8-flash` (`generateContent`), or Sarvam Token Factory serverless models (`/v2/chat/completions`, `reasoning_effort` low): `sarvam-105b`, `sarvam-105b-conversations`, `deepseekv4.1-flash-1017` (and `-interactive`), `glm5.3-flash`, `glm5.3`, `gemma4`.
+- API keys: one per provider, AES-GCM encrypted with an Android Keystore key, in app-private prefs.
 - Storage: app-private files. One JSON file per meeting. No database.
 - Build: Gradle with the wrapper. JDK 17. `compileSdk` 34, `minSdk` 26, `targetSdk` 34.
 - Version: 4.0 (`versionCode` 14).
-- Tests: JUnit on the JVM. 9 test files in `app/src/test`.
+- Tests: JUnit on the JVM. 10 test files in `app/src/test`.
 - Tools: emulator scripts and a fake Gemini server in `tools/`.
 - WSL build: run `. tools/wsl-env.sh` first. It sets `JAVA_HOME` and `ANDROID_HOME`. The gitignored `keystore.properties` and `local.properties` point to the release key and the SDK. Build with `./gradlew testDebugUnitTest assembleRelease`. The release key is in `~/.hermes/keys` and is also on homebot.
 
@@ -38,9 +40,11 @@ All code is in `app/src/main/java/com/vaarta/mobile/`.
 |---|---|
 | `MainActivity.kt` | All screens and the app shell (about 1,400 lines). |
 | `RecorderService.kt` | Foreground service. Mic capture, mic level, live text state, socket rotation, stop path. |
-| `Gemini.kt` | Live WebSocket STT client. Summary call. Translation in parts. |
+| `Providers.kt` | Provider and model lists, `Cfg`, the `SttSession` interface, and the `Stt` / `Llm` dispatch. |
+| `Gemini.kt` | Gemini live WebSocket STT client. Summary call. Translation in parts. Shared prompts and `chunks`. |
+| `Sarvam.kt` | Sarvam realtime WebSocket STT client. Chat-completions summary and translation. |
 | `Spool.kt` | PCM spool file. Write, and replay from an offset. |
-| `Store.kt` | Meetings and groups on disk (`filesDir/meetings/*.json`). |
+| `Store.kt` | Meetings and groups on disk (`filesDir/meetings/*.json`). Settings, provider choice, and Keystore-encrypted keys. |
 | `Theme.kt` | Colour and type tokens ("Inland Letter" look). |
 | `Splash.kt` | Splash screen with one stamp per Indian script. |
 
@@ -56,24 +60,24 @@ Other files:
 1. The user taps Record. `RecorderService` starts as a foreground service.
 2. `AudioRecord` produces 100 ms PCM blocks.
 3. Each block is written to `files/spool/<id>.pcm` first.
-4. The socket sender reads from the spool and streams to Gemini live STT.
+4. The socket sender reads from the spool and streams to the chosen live STT.
 5. The server returns interim and final text. The transcript grows on screen.
 6. Each final is saved to disk, so a process kill keeps the text spoken so far. A final that extends the last paragraph replaces it, because the server can resend the running sentence.
 7. If the socket drops, the sender replays from the last sent offset at about 4x real time.
 8. The socket reopens every 9 minutes, or early on `goAway`. Each rotation commits the sentence in flight.
 9. On stop, the service flushes the final text and saves the meeting JSON.
-10. The full transcript goes to `gemini-3.8-flash` for the summary.
-11. The English translation goes in parts of 30,000 characters.
+10. The full transcript goes to the chosen summary model.
+11. The English translation goes in parts: 30,000 characters for Gemini and most Sarvam models, 12,000 for `sarvam-105b-conversations`.
 12. After a summary exists, the audio spool is deleted. A blank transcript keeps its audio. A 48 h sweep clears leftovers.
 13. A recording stops by itself after 4 hours.
 
 ## Current status
 
 - Release 4.0 is signed with the Vaarta release key. It is ready for first testers.
-- Recent work: a detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
+- Recent work: Sarvam AI as a second provider, with provider and model dropdowns and encrypted keys. Before that: a detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
 - Branch `main` is clean. The last merged pull request is #6.
 - Verified:
-  - JVM unit tests pass (27 tests, last run 2026-11-22).
+  - JVM unit tests pass (including the new Sarvam parser tests) and the debug build compiles, 2026-11-23.
   - The signed release APK installs and launches on an API 34 emulator.
   - A WSL build gives a signed release APK with the Vaarta key (SHA-256 `e1eb1d4f…`), the same key as on homebot.
   - An end-to-end recording passes against a fake Gemini endpoint.
@@ -89,7 +93,10 @@ Other files:
 - A process kill during a recording loses that meeting. The text spoken so far stays on disk, but the audio does not.
 - No `WakeLock`. An aggressive battery manager can kill a long recording.
 - No speaker diarization. No offline transcription.
-- Gemini covers 13 Indian languages. Tamil and Urdu are not in its list.
+- Gemini covers 13 Indian languages. Tamil and Urdu are not in its list. Sarvam auto-detects and covers more, including Tamil and Urdu.
+- The Sarvam path is not run against the real API. The WebSocket protocol, `session.end` handling and the `end` event come from the docs only. The `codemix` mode, the `max_tokens` caps (32768, or 16384 for the 32K-context conversations model), the `reasoning_effort` value on each model, and Hindi quality of the non-Sarvam models are untested.
+- The fake server in `tools/` speaks only the Gemini protocol.
+- A key saved before this change moves to encrypted storage on first read. A restored backup cannot decrypt it, and the user enters it again.
 - A long network outage plus a long meeting can leave "Finishing…" on screen for a long time.
 - No warning before the 4 h stop.
 - The README is stale in places. It still describes the group filter as a chip row. The code now uses a dropdown.
@@ -103,7 +110,7 @@ Other files:
 
 ## Next steps
 
-1. Run a real test on a phone with a live API key.
+1. Run a real test on a phone with a live API key, for both Gemini and Sarvam.
 2. Test socket-drop recovery and Android 14 service rules.
 3. Test on a device below the S25 Ultra.
 4. Update the README for the tag dropdown and the real test count.
