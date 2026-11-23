@@ -130,7 +130,7 @@ class RecorderService : Service() {
                 val all = text.add(raw, rescue) ?: return
                 liveText.value = all
                 // crash-safe: every final hits disk, so a kill mid-meeting keeps the transcript
-                Store.save(this@RecorderService, meeting.copy(transcript = all, durationSec = elapsedSec.value))
+                Store.update(this@RecorderService, meeting.id, create = meeting) { it.copy(transcript = all, durationSec = elapsedSec.value) }
             }
         }
 
@@ -257,20 +257,22 @@ class RecorderService : Service() {
         val spoken = listOf(transcript.trim(), interim.value.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
         interim.value = ""
         var m = base.copy(durationSec = durationSec, transcript = spoken)
-        Store.save(this, m)
+        // The user may rename the meeting or move it to a group while the slow steps run. Each step
+        // therefore changes only its own field, on the newest file. Saving `m` whole would undo the edit.
+        m = Store.update(this, m.id, create = m) { it.copy(durationSec = durationSec, transcript = spoken) } ?: m
         if (m.transcript.isNotBlank() && key.isNotBlank()) {
             val english = Store.outLang(this) == "english"
             var step = "Translation"
             try {
                 if (english) {
                     status.value = "Translating…"
-                    m = m.copy(transcript = Gemini.toEnglish(key, m.transcript))
-                    Store.save(this, m)
+                    val tr = Gemini.toEnglish(key, m.transcript)
+                    m = Store.update(this, m.id) { it.copy(transcript = tr) } ?: m.copy(transcript = tr)
                 }
                 step = "Summary"
                 status.value = "Summarizing…"
-                m = m.copy(summary = Gemini.summarize(key, m.transcript, english))
-                Store.save(this, m)
+                val sum = Gemini.summarize(key, m.transcript, english)
+                m = Store.update(this, m.id) { it.copy(summary = sum) } ?: m.copy(summary = sum)
             } catch (e: Exception) {
                 status.value = "$step failed: ${e.message?.take(100)}"
             }

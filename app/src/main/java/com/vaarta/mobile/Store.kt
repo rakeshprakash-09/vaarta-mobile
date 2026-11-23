@@ -29,9 +29,35 @@ object Store {
 
     // The socket thread saves a final while the UI saves an edit; one writer at a time or the file loses a record.
     @Synchronized
-    fun save(c: Context, m: Meeting) {
+    fun save(c: Context, m: Meeting) = writeTo(dir(c), m)
+
+    /**
+     * Change one meeting on disk: read the newest file, apply [change], write it back, all under one lock.
+     * Every writer that holds an older copy (the recorder while it summarises, the detail screen while
+     * the user renames) must use this. Saving the whole old copy would put the old title, group or
+     * summary back. If the meeting is gone, [create] is saved when given; otherwise nothing is written
+     * and null comes back, so a deleted meeting does not return.
+     */
+    @Synchronized
+    fun update(c: Context, id: String, create: Meeting? = null, change: (Meeting) -> Meeting): Meeting? =
+        updateIn(dir(c), id, create, change)
+
+    @Synchronized
+    fun delete(c: Context, id: String) {
+        File(dir(c), "$id.json").delete()
+    }
+
+    internal fun updateIn(d: File, id: String, create: Meeting?, change: (Meeting) -> Meeting): Meeting? {
+        val file = File(d, "$id.json")
+        val now = runCatching { parse(file.readText()) }.getOrNull() ?: create ?: return null
+        val next = change(now).copy(id = id)
+        writeTo(d, next)
+        return next
+    }
+
+    internal fun writeTo(d: File, m: Meeting) {
         // Write a temp file, then rename: a kill mid-write leaves the old file, never a broken one.
-        val tmp = File(dir(c), "${m.id}.json.tmp")
+        val tmp = File(d, "${m.id}.json.tmp")
         tmp.writeText(
             JSONObject().apply {
                 put("id", m.id); put("title", m.title); put("createdAt", m.createdAt)
@@ -40,14 +66,10 @@ object Store {
                 put("group", m.group)
             }.toString()
         )
-        if (!tmp.renameTo(File(dir(c), "${m.id}.json"))) throw java.io.IOException("save failed: ${m.id}")
+        if (!tmp.renameTo(File(d, "${m.id}.json"))) throw java.io.IOException("save failed: ${m.id}")
     }
 
-    fun delete(c: Context, id: String) {
-        File(dir(c), "$id.json").delete()
-    }
-
-    private fun parse(s: String): Meeting {
+    internal fun parse(s: String): Meeting {
         val j = JSONObject(s)
         return Meeting(
             j.optString("id"),
@@ -107,12 +129,12 @@ object Store {
         val t = to.trim()
         if (t.isEmpty() || t == from) return
         setGroups(c, groups(c).map { if (it == from) t else it })
-        list(c).filter { it.group == from }.forEach { save(c, it.copy(group = t)) }
+        list(c).filter { it.group == from }.forEach { m -> update(c, m.id) { if (it.group == from) it.copy(group = t) else it } }
     }
 
     @Synchronized
     fun deleteGroup(c: Context, name: String) {
         setGroups(c, groups(c) - name)
-        list(c).filter { it.group == name }.forEach { save(c, it.copy(group = "")) }
+        list(c).filter { it.group == name }.forEach { m -> update(c, m.id) { if (it.group == name) it.copy(group = "") else it } }
     }
 }
