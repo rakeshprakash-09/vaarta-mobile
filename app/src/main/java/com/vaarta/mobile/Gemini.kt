@@ -17,15 +17,13 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /**
- * Google Gemini: `gemini-3.5-transcribe-live` streams the transcript over a WebSocket,
- * `gemini-3.8-flash` writes the summary.
+ * Google Gemini: a live transcribe model (default `gemini-3.5-transcribe-live`) streams the
+ * transcript over a WebSocket, a flash model (default `gemini-3.8-flash`) writes the summary.
  */
 object Gemini {
     private const val REST = "https://generativelanguage.googleapis.com/v1beta"
     private const val WS =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-    const val STT_MODEL = "gemini-3.5-transcribe-live"
-    private const val LLM_MODEL = "gemini-3.8-flash"
 
     /** BCP-47 codes the transcribe models accept. Anything else must fall back to auto-detect. */
     val SUPPORTED = setOf(
@@ -39,17 +37,18 @@ object Gemini {
     class Live(
         key: String,
         lang: String,
+        model: String,
         private val onInterim: (String) -> Unit,
         private val onFinal: (String) -> Unit,
-    ) {
+    ) : SttSession {
         private val ready = CompletableDeferred<Unit>()
-        val closed = CompletableDeferred<Unit>()
+        override val closed = CompletableDeferred<Unit>()
 
         /**
          * The server warns `goAway` before it hangs up at the end of a long session. Rotating on the
          * warning keeps the pending sentence, instead of losing it to a hard close.
          */
-        @Volatile var goAway = false
+        @Volatile override var goAway = false
         private val client = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)      // a live stream never "finishes"
@@ -59,7 +58,7 @@ object Gemini {
         private val url = "$WS?key=$key"
         private val setup = JSONObject().apply {
             put("setup", JSONObject().apply {
-                put("model", "models/$STT_MODEL")
+                put("model", "models/$model")
                 put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("TEXT")))
                 put("inputAudioTranscription", JSONObject().apply {
                     put("languageCodes", langCodes(lang))
@@ -68,13 +67,13 @@ object Gemini {
             })
         }.toString()
 
-        fun open() {
+        override fun open() {
             ws = client.newWebSocket(Request.Builder().url(url).build(), listener)
         }
 
-        suspend fun awaitReady() = withTimeout(15_000) { ready.await() }
+        override suspend fun awaitReady() = withTimeout(15_000) { ready.await() }
 
-        fun send(pcm: ByteArray): Boolean = ws.send(JSONObject().apply {
+        override fun send(pcm: ByteArray): Boolean = ws.send(JSONObject().apply {
             put("realtimeInput", JSONObject().apply {
                 put("audio", JSONObject().apply {
                     put("data", Base64.getEncoder().encodeToString(pcm))
@@ -83,12 +82,11 @@ object Gemini {
             })
         }.toString())
 
-        /** Tell the server the audio is done; it emits the last finals before closing. */
-        fun finishStream() {
+        override fun finishStream() {
             runCatching { ws.send("""{"realtimeInput":{"audioStreamEnd":true}}""") }
         }
 
-        fun close() {
+        override fun close() {
             runCatching { ws.close(1000, "done") }
             client.dispatcher.executorService.shutdown()
         }
@@ -125,13 +123,13 @@ object Gemini {
     private const val MAX_OUT = 32768
 
     /** Transcript -> short markdown summary. The whole transcript goes in; output capped. */
-    fun summarize(key: String, transcript: String, english: Boolean = false): String =
-        generate(key, summaryPrompt(english), transcript, MAX_OUT)
+    fun summarize(key: String, model: String, transcript: String, english: Boolean = false): String =
+        generate(key, model, summaryPrompt(english), transcript, MAX_OUT)
 
     /** Transcript -> English, same paragraphs. Used when the user wants English output.
      *  Sent in parts: one call's output holds only about 1 h of text. */
-    fun toEnglish(key: String, transcript: String): String =
-        chunks(transcript, TRANSLATE_CHUNK).joinToString("\n\n") { generate(key, TRANSLATE_PROMPT, it, MAX_OUT) }
+    fun toEnglish(key: String, model: String, transcript: String): String =
+        chunks(transcript, TRANSLATE_CHUNK).joinToString("\n\n") { generate(key, model, TRANSLATE_PROMPT, it, MAX_OUT) }
 
     private const val TRANSLATE_CHUNK = 30_000
 
@@ -149,10 +147,10 @@ object Gemini {
     }
 
     /** One retry: a 4 h meeting is 7+ translation calls, and one network blip would lose them all. */
-    private fun generate(key: String, system: String, input: String, maxOut: Int): String =
-        try { generateOnce(key, system, input, maxOut) } catch (e: IOException) { generateOnce(key, system, input, maxOut) }
+    private fun generate(key: String, model: String, system: String, input: String, maxOut: Int): String =
+        try { generateOnce(key, model, system, input, maxOut) } catch (e: IOException) { generateOnce(key, model, system, input, maxOut) }
 
-    private fun generateOnce(key: String, system: String, input: String, maxOut: Int): String {
+    private fun generateOnce(key: String, model: String, system: String, input: String, maxOut: Int): String {
         val body = JSONObject().apply {
             put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             put("contents", JSONArray().put(JSONObject().apply {
@@ -165,7 +163,7 @@ object Gemini {
             })
         }.toString().toByteArray()
 
-        val conn = (URL("$REST/models/$LLM_MODEL:generateContent").openConnection() as HttpURLConnection).apply {
+        val conn = (URL("$REST/models/$model:generateContent").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             setRequestProperty("x-goog-api-key", key)
             setRequestProperty("Content-Type", "application/json")
@@ -195,7 +193,7 @@ object Gemini {
         return out.trim().replace("```markdown", "").replace("```", "").trim()
     }
 
-    private const val TRANSLATE_PROMPT =
+    internal const val TRANSLATE_PROMPT =
         "Translate this meeting transcript into English. Keep the paragraph breaks. " +
             "Output the translation only, no preamble. Do not add or drop content."
 

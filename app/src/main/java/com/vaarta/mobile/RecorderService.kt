@@ -36,7 +36,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Foreground mic recorder. 16 kHz mono PCM streams straight to Gemini live STT in 100 ms
+ * Foreground mic recorder. 16 kHz mono PCM streams straight to the chosen live STT in 100 ms
  * blocks, so the transcript lands on screen while people talk. State lives in companion
  * flows so the Activity just collects them.
  */
@@ -111,7 +111,8 @@ class RecorderService : Service() {
     }
 
     private suspend fun recordLoop() = coroutineScope {
-        val key = Store.apiKey(this@RecorderService)
+        val stt = Store.cfg(this@RecorderService, "stt")
+        val llm = Store.cfg(this@RecorderService, "llm")
         val lang = Store.lang(this@RecorderService)
         val blocks = Channel<ByteArray>(Channel.UNLIMITED)   // one item per 100 ms of captured audio
         val text = Transcript()                              // the socket thread appends, the UI reads the flow
@@ -121,7 +122,7 @@ class RecorderService : Service() {
         val spool = runCatching { Spool(spoolFile(meeting.id)) }.getOrNull()
         if (spool == null) status.value = "No room to back up audio — gaps will be lost"
         var failures = 0
-        var session: Gemini.Live? = null
+        var session: SttSession? = null
 
         /** The only door text enters the transcript by: a server final, or an interim rescued at a seam. */
         fun commit(raw: String, rescue: Boolean = false) {
@@ -144,10 +145,10 @@ class RecorderService : Service() {
             if (interim.value.isNotBlank()) commit(interim.value, rescue = true)
         }
 
-        suspend fun open(): Gemini.Live? = try {
-            Gemini.Live(
-                key = key,
-                lang = lang,
+        suspend fun open(): SttSession? = try {
+            Stt.open(
+                stt,
+                lang,
                 onInterim = { interim.value = it },
                 onFinal = { t -> commit(t) },
             ).also { it.open(); it.awaitReady() }
@@ -167,7 +168,7 @@ class RecorderService : Service() {
             var sent = 0L            // spool bytes a socket has accepted — the only replay offset
             try {
                 for (signal in blocks) {
-                    if (key.isBlank()) continue
+                    if (stt.key.isBlank()) continue
                     // At the session limit, warned off by goAway, or dead: hang up politely, keep the sentence.
                     val done = session?.let { it.goAway || it.closed.isCompleted } ?: false
                     if (session != null && (done || SystemClock.elapsedRealtime() - openedAt > SESSION_MS)) hangUp()
@@ -206,7 +207,7 @@ class RecorderService : Service() {
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             status.value = "Microphone unavailable (busy?)"
             blocks.close(); sender.join()
-            finish(meeting, text.toString(), 0, key)
+            finish(meeting, text.toString(), 0, llm)
             return@coroutineScope
         }
 
@@ -231,7 +232,7 @@ class RecorderService : Service() {
         blocks.close()
         level.value = 0f
         sender.join()
-        finish(meeting, text.toString(), (samples / RATE).toInt(), key)
+        finish(meeting, text.toString(), (samples / RATE).toInt(), llm)
     }
 
     private fun spoolDir() = File(filesDir, "spool").apply { mkdirs() }
@@ -253,25 +254,25 @@ class RecorderService : Service() {
         summary = "",
     )
 
-    private suspend fun finish(base: Meeting, transcript: String, durationSec: Int, key: String) {
+    private suspend fun finish(base: Meeting, transcript: String, durationSec: Int, llm: Cfg) {
         val spoken = listOf(transcript.trim(), interim.value.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
         interim.value = ""
         var m = base.copy(durationSec = durationSec, transcript = spoken)
         // The user may rename the meeting or move it to a group while the slow steps run. Each step
         // therefore changes only its own field, on the newest file. Saving `m` whole would undo the edit.
         m = Store.update(this, m.id, create = m) { it.copy(durationSec = durationSec, transcript = spoken) } ?: m
-        if (m.transcript.isNotBlank() && key.isNotBlank()) {
+        if (m.transcript.isNotBlank() && llm.key.isNotBlank()) {
             val english = Store.outLang(this) == "english"
             var step = "Translation"
             try {
                 if (english) {
                     status.value = "Translating…"
-                    val tr = Gemini.toEnglish(key, m.transcript)
+                    val tr = Llm.toEnglish(llm, m.transcript)
                     m = Store.update(this, m.id) { it.copy(transcript = tr) } ?: m.copy(transcript = tr)
                 }
                 step = "Summary"
                 status.value = "Summarizing…"
-                val sum = Gemini.summarize(key, m.transcript, english)
+                val sum = Llm.summarize(llm, m.transcript, english)
                 m = Store.update(this, m.id) { it.copy(summary = sum) } ?: m.copy(summary = sum)
             } catch (e: Exception) {
                 status.value = "$step failed: ${e.message?.take(100)}"
@@ -323,7 +324,7 @@ class RecorderService : Service() {
         )
         return Notification.Builder(this, "rec")
             .setContentTitle("Vaarta is recording")
-            .setContentText("Transcribing live with Gemini")
+            .setContentText("Transcribing live with ${Providers.name(Store.cfg(this, "stt").provider)}")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setContentIntent(open)

@@ -77,6 +77,8 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -99,6 +101,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -256,8 +259,9 @@ private fun Root() {
     }
 
     fun startRecording() {
-        if (Store.apiKey(ctx).isBlank()) {
-            note = "Add your Gemini API key to start transcribing."
+        val missing = listOf("stt", "llm").map { Store.cfg(ctx, it) }.firstOrNull { it.key.isBlank() }
+        if (missing != null) {
+            note = "Add your ${Providers.name(missing.provider)} API key to start transcribing."
             screen = Screen.Settings
             return
         }
@@ -1082,7 +1086,7 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
             val generate = {
                 busy = true; err = ""
                 scope.launch {
-                    val res = withContext(Dispatchers.IO) { runCatching { Gemini.summarize(Store.apiKey(ctx), cur.transcript, Store.outLang(ctx) == "english") } }
+                    val res = withContext(Dispatchers.IO) { runCatching { Llm.summarize(Store.cfg(ctx, "llm"), cur.transcript, Store.outLang(ctx) == "english") } }
                     res.onSuccess { s -> m = Store.update(ctx, cur.id) { it.copy(summary = s) } ?: m; onChanged() }
                         .onFailure { err = "Couldn't summarise: ${it.message?.take(120) ?: "network error"}. Try again." }
                     busy = false
@@ -1179,10 +1183,11 @@ private fun SectionLabel(text: String, color: Color) {
 @Composable
 private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
     val ctx = LocalContext.current
-    var key by remember { mutableStateOf(Store.apiKey(ctx)) }
+    val keys = remember { mutableStateMapOf<String, String>().apply { Providers.NAMES.forEach { (id, _) -> put(id, Store.apiKey(ctx, id)) } } }
+    var stt by remember { mutableStateOf(Store.cfg(ctx, "stt")) }
+    var llm by remember { mutableStateOf(Store.cfg(ctx, "llm")) }
     var lang by remember { mutableStateOf(Store.lang(ctx)) }
     var expandLang by remember { mutableStateOf(false) }
-    var showKey by remember { mutableStateOf(false) }
     var outLang by remember { mutableStateOf(Store.outLang(ctx)) }
 
     Scaffold(
@@ -1196,30 +1201,54 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
         },
         bottomBar = {
             Button(
-                onClick = { Store.setApiKey(ctx, key); Store.setLang(ctx, lang); Store.setOutLang(ctx, outLang); onSaved() },
-                enabled = key.isNotBlank(),
+                onClick = {
+                    keys.forEach { (id, k) -> Store.setApiKey(ctx, id, k) }
+                    Store.setCfg(ctx, "stt", stt.provider, stt.model)
+                    Store.setCfg(ctx, "llm", llm.provider, llm.model)
+                    Store.setLang(ctx, lang); Store.setOutLang(ctx, outLang); onSaved()
+                },
+                // Each chosen provider needs its key; an unused provider's key may stay empty.
+                enabled = !keys[stt.provider].isNullOrBlank() && !keys[llm.provider].isNullOrBlank(),
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
                 shape = RoundedCornerShape(14.dp),
             ) { Text("Save", style = LabelKey) }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            SectionLabel("Gemini API key", Second)
-            OutlinedTextField(
-                value = key,
-                onValueChange = { key = it },
-                placeholder = { Text("Paste your key", color = Muted) },
-                singleLine = true,
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    if (key.isNotBlank()) TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
-                },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+            SectionLabel("Speech to text (live)", Second)
+            ProviderPicker(
+                Providers.STT, stt.provider, stt.model,
+                onProvider = { p -> stt = stt.copy(provider = p, model = Providers.STT.getValue(p).first()) },
+                onModel = { stt = stt.copy(model = it) },
             )
+            Spacer(Modifier.height(28.dp))
+            SectionLabel("Summary", Second)
+            ProviderPicker(
+                Providers.LLM, llm.provider, llm.model,
+                onProvider = { p -> llm = llm.copy(provider = p, model = Providers.LLM.getValue(p).first()) },
+                onModel = { llm = llm.copy(model = it) },
+            )
+
+            Spacer(Modifier.height(28.dp))
+            SectionLabel("API keys", Second)
+            Providers.NAMES.forEach { (id, name) ->
+                var show by remember { mutableStateOf(false) }
+                val k = keys[id].orEmpty()
+                OutlinedTextField(
+                    value = k,
+                    onValueChange = { keys[id] = it },
+                    label = { Text(name) },
+                    placeholder = { Text("Paste your key", color = Muted) },
+                    singleLine = true,
+                    visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = { if (k.isNotBlank()) TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                )
+            }
             Text(
-                "Get one at aistudio.google.com → API keys. It stays on this phone.",
-                style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(top = 6.dp),
+                "Gemini: aistudio.google.com → API keys. Sarvam: dashboard.sarvam.ai. Keys are encrypted and stay on this phone.",
+                style = MaterialTheme.typography.bodySmall, color = Muted, modifier = Modifier.padding(top = 2.dp),
             )
 
             Spacer(Modifier.height(28.dp))
@@ -1272,7 +1301,7 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
             Spacer(Modifier.height(32.dp))
             SectionLabel("Privacy", Second)
             Text(
-                "Audio streams to Google Gemini live while you record (Gemini 3.5 Transcribe, 13 Indian languages + English, auto-detect). Summaries use Gemini 3.8 Flash. Meetings are stored only on this phone.",
+                "Audio streams to ${Providers.name(stt.provider)} (${stt.model}) live while you record. The transcript is sent to ${Providers.name(llm.provider)} (${llm.model}) for the summary. Meetings are stored only on this phone.",
                 style = MaterialTheme.typography.bodySmall, color = Muted,
             )
             Spacer(Modifier.height(24.dp))
@@ -1281,6 +1310,40 @@ private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
 }
 
 /* ───────────────────────────── helpers ───────────────────────────── */
+
+/** A provider dropdown, then a dropdown of that provider's models. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProviderPicker(
+    models: Map<String, List<String>>, provider: String, model: String,
+    onProvider: (String) -> Unit, onModel: (String) -> Unit,
+) {
+    Dropdown("Provider", Providers.name(provider), Providers.NAMES.map { it.first to it.second }, onProvider)
+    Spacer(Modifier.height(10.dp))
+    Dropdown("Model", model, models.getValue(provider).map { it to it }, onModel)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Dropdown(label: String, shown: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
+        OutlinedTextField(
+            value = shown,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.menuAnchor().fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (id, text) ->
+                DropdownMenuItem(text = { Text(text) }, onClick = { onPick(id); open = false })
+            }
+        }
+    }
+}
 
 /** Material segmented buttons in the letter's ink: pill ends, the chosen segment filled blue. */
 @OptIn(ExperimentalMaterial3Api::class)
