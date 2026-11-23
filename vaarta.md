@@ -41,7 +41,7 @@ All code is in `app/src/main/java/com/vaarta/mobile/`.
 | `MainActivity.kt` | All screens and the app shell (about 1,400 lines). |
 | `RecorderService.kt` | Foreground service. Mic capture, mic level, live text state, socket rotation, stop path. |
 | `Providers.kt` | Provider and model lists, `Cfg`, the `SttSession` interface, and the `Stt` / `Llm` dispatch. |
-| `Gemini.kt` | Gemini live WebSocket STT client. Summary call. Translation in parts. Shared prompts and `chunks`. |
+| `Gemini.kt` | Gemini live WebSocket STT client. Summary call. Translation in parts. Shared prompts and `chunks`. Prompt-injection guards for both providers: `wrap` (transcript in `<transcript>` tags), `checkSummary`, `checkTranslation`. |
 | `Sarvam.kt` | Sarvam realtime WebSocket STT client. Chat-completions summary and translation. |
 | `Spool.kt` | PCM spool file. Write, and replay from an offset. |
 | `Store.kt` | Meetings and groups on disk (`filesDir/meetings/*.json`). `Store.update` changes one meeting on the newest file under one lock. Settings, provider choice, and Keystore-encrypted keys. |
@@ -66,7 +66,7 @@ Other files:
 7. If the socket drops, the sender replays from the last sent offset at about 4x real time.
 8. The socket reopens every 9 minutes, or early on `goAway`. Each rotation commits the sentence in flight.
 9. On stop, the service flushes the final text and saves the meeting JSON.
-10. The full transcript goes to the chosen summary model.
+10. The full transcript goes to the chosen summary model, inside `<transcript>` tags. The prompt says the text is data. A summary without a `## ` heading fails. A translated part with a length far off the source (under 1/4 or over 4x, for parts of 200 chars or more) fails. The old transcript stays on a failure.
 11. The English translation goes in parts: 30,000 characters for Gemini and most Sarvam models, 12,000 for `sarvam-105b-conversations`.
     Every write after the first save uses `Store.update`: it changes one field on the newest file. The user can rename a meeting or set its group while the slow steps run, and the service does not undo that edit. The detail screen reloads the meeting on each service status change.
 12. After a summary exists, the audio spool is deleted. A blank transcript keeps its audio. A 48 h sweep clears leftovers.
@@ -75,7 +75,7 @@ Other files:
 ## Current status
 
 - Release 4.0 is signed with the Vaarta release key. It is ready for first testers.
-- Recent work: Sarvam AI as a second provider, with provider and model dropdowns and encrypted keys. Before that: fix for a lost rename, group and summary when the user edits a meeting during summarising (see Data flow, step 11). A detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
+- Recent work: prompt-injection guards for the summary and translation calls (JVM tests pass; not tested against a live model). Before that: Sarvam AI as a second provider, with provider and model dropdowns and encrypted keys. Before that: fix for a lost rename, group and summary when the user edits a meeting during summarising (see Data flow, step 11). A detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
 - Branch `main` is clean. The last merged pull request is #6.
 - Verified:
   - JVM unit tests pass (including the new Sarvam parser tests) and the debug build compiles, 2026-11-23.
@@ -97,6 +97,7 @@ Other files:
 - No speaker diarization. No offline transcription.
 - Gemini covers 13 Indian languages. Tamil and Urdu are not in its list. Sarvam auto-detects and covers more, including Tamil and Urdu.
 - Sarvam works on a Galaxy S25 Ultra (user test, 2026-11-23): live STT and summary. A summary with DeepSeek (`deepseekv4.1-flash-1017` family) also worked. Not checked: the GLM and Gemma models and `sarvam-105b-conversations`, the `max_tokens` caps (32768, or 16384 for the 32K-context conversations model), the `reasoning_effort` value on each model, long meetings, and Hindi quality of the non-Sarvam models.
+- The injection guards cannot stop a model that obeys a spoken instruction and still keeps the format. The summary stays untrusted text. The Gemini live WebSocket key is in the URL query.
 - The fake server in `tools/` speaks only the Gemini protocol.
 - A key saved before this change moves to encrypted storage on first read. A restored backup cannot decrypt it, and the user enters it again.
 - A long network outage plus a long meeting can leave "Finishing…" on screen for a long time.

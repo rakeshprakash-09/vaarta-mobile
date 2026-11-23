@@ -97,10 +97,10 @@ object Sarvam {
     private fun translateChunk(model: String) = if (model.endsWith("-conversations")) 12_000 else 30_000
 
     fun summarize(key: String, model: String, transcript: String, english: Boolean = false): String =
-        generate(key, model, Gemini.summaryPrompt(english), transcript)
+        Gemini.checkSummary(generate(key, model, Gemini.summaryPrompt(english), Gemini.wrap(transcript)))
 
     fun toEnglish(key: String, model: String, transcript: String): String =
-        Gemini.chunks(transcript, translateChunk(model)).joinToString("\n\n") { generate(key, model, Gemini.TRANSLATE_PROMPT, it) }
+        Gemini.chunks(transcript, translateChunk(model)).joinToString("\n\n") { Gemini.checkTranslation(it, generate(key, model, Gemini.TRANSLATE_PROMPT, Gemini.wrap(it))) }
 
     private fun generate(key: String, model: String, system: String, input: String): String =
         try { generateOnce(key, model, system, input) } catch (e: IOException) { generateOnce(key, model, system, input) }
