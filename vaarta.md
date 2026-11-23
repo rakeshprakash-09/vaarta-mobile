@@ -26,7 +26,7 @@ The goal is one tap to record, then read the summary and share or delete it.
 - Storage: app-private files. One JSON file per meeting. No database.
 - Build: Gradle with the wrapper. JDK 17. `compileSdk` 34, `minSdk` 26, `targetSdk` 34.
 - Version: 4.0 (`versionCode` 14).
-- Tests: JUnit on the JVM. 9 test files in `app/src/test`.
+- Tests: JUnit on the JVM. 10 test files in `app/src/test`.
 - Tools: emulator scripts and a fake Gemini server in `tools/`.
 - WSL build: run `. tools/wsl-env.sh` first. It sets `JAVA_HOME` and `ANDROID_HOME`. The gitignored `keystore.properties` and `local.properties` point to the release key and the SDK. Build with `./gradlew testDebugUnitTest assembleRelease`. The release key is in `~/.hermes/keys` and is also on homebot.
 
@@ -40,7 +40,7 @@ All code is in `app/src/main/java/com/vaarta/mobile/`.
 | `RecorderService.kt` | Foreground service. Mic capture, mic level, live text state, socket rotation, stop path. |
 | `Gemini.kt` | Live WebSocket STT client. Summary call. Translation in parts. |
 | `Spool.kt` | PCM spool file. Write, and replay from an offset. |
-| `Store.kt` | Meetings and groups on disk (`filesDir/meetings/*.json`). |
+| `Store.kt` | Meetings and groups on disk (`filesDir/meetings/*.json`). `Store.update` changes one meeting on the newest file under one lock. |
 | `Theme.kt` | Colour and type tokens ("Inland Letter" look). |
 | `Splash.kt` | Splash screen with one stamp per Indian script. |
 
@@ -64,13 +64,14 @@ Other files:
 9. On stop, the service flushes the final text and saves the meeting JSON.
 10. The full transcript goes to `gemini-3.8-flash` for the summary.
 11. The English translation goes in parts of 30,000 characters.
+    Every write after the first save uses `Store.update`: it changes one field on the newest file. The user can rename a meeting or set its group while the slow steps run, and the service does not undo that edit. The detail screen reloads the meeting on each service status change.
 12. After a summary exists, the audio spool is deleted. A blank transcript keeps its audio. A 48 h sweep clears leftovers.
 13. A recording stops by itself after 4 hours.
 
 ## Current status
 
 - Release 4.0 is signed with the Vaarta release key. It is ready for first testers.
-- Recent work: a detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
+- Recent work: fix for a lost rename, group and summary when the user edits a meeting during summarising (see Data flow, step 11). A detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
 - Branch `main` is clean. The last merged pull request is #6.
 - Verified:
   - JVM unit tests pass (27 tests, last run 2026-11-22).
@@ -83,6 +84,7 @@ Other files:
 
 - The growing-sentence fix in `Transcript.add()` passes a plain-JVM check, but it is not built into an APK. It is not tested on a phone. The raw server frames are not logged, so the cause is not confirmed.
 - A new sentence that starts with the whole previous sentence is merged into it by that fix.
+- The lost-update fix has a JVM test (`StoreUpdateTest`). It is not built or tested on a phone yet.
 - No test on a real phone with a live API key and real Hinglish speech.
 - No test of socket-drop recovery against a real drop.
 - No test below the S25 Ultra. No test on Android 14 background-start rules for the service.
