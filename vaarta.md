@@ -44,7 +44,7 @@ All code is in `app/src/main/java/com/vaarta/mobile/`.
 | `Gemini.kt` | Gemini live WebSocket STT client. Summary call. Translation in parts. Shared prompts and `chunks`. |
 | `Sarvam.kt` | Sarvam realtime WebSocket STT client. Chat-completions summary and translation. |
 | `Spool.kt` | PCM spool file. Write, and replay from an offset. |
-| `Store.kt` | Meetings and groups on disk (`filesDir/meetings/*.json`). Settings, provider choice, and Keystore-encrypted keys. |
+| `Store.kt` | Meetings and groups on disk (`filesDir/meetings/*.json`). `Store.update` changes one meeting on the newest file under one lock. Settings, provider choice, and Keystore-encrypted keys. |
 | `Theme.kt` | Colour and type tokens ("Inland Letter" look). |
 | `Splash.kt` | Splash screen with one stamp per Indian script. |
 
@@ -68,13 +68,14 @@ Other files:
 9. On stop, the service flushes the final text and saves the meeting JSON.
 10. The full transcript goes to the chosen summary model.
 11. The English translation goes in parts: 30,000 characters for Gemini and most Sarvam models, 12,000 for `sarvam-105b-conversations`.
+    Every write after the first save uses `Store.update`: it changes one field on the newest file. The user can rename a meeting or set its group while the slow steps run, and the service does not undo that edit. The detail screen reloads the meeting on each service status change.
 12. After a summary exists, the audio spool is deleted. A blank transcript keeps its audio. A 48 h sweep clears leftovers.
 13. A recording stops by itself after 4 hours.
 
 ## Current status
 
 - Release 4.0 is signed with the Vaarta release key. It is ready for first testers.
-- Recent work: Sarvam AI as a second provider, with provider and model dropdowns and encrypted keys. Before that: a detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
+- Recent work: Sarvam AI as a second provider, with provider and model dropdowns and encrypted keys. Before that: fix for a lost rename, group and summary when the user edits a meeting during summarising (see Data flow, step 11). A detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
 - Branch `main` is clean. The last merged pull request is #6.
 - Verified:
   - JVM unit tests pass (including the new Sarvam parser tests) and the debug build compiles, 2026-11-23.
@@ -87,6 +88,7 @@ Other files:
 
 - The growing-sentence fix in `Transcript.add()` passes a plain-JVM check, but it is not built into an APK. It is not tested on a phone. The raw server frames are not logged, so the cause is not confirmed.
 - A new sentence that starts with the whole previous sentence is merged into it by that fix.
+- The lost-update fix has a JVM test (`StoreUpdateTest`). It is not built or tested on a phone yet.
 - No test on a real phone with a live API key and real Hinglish speech.
 - No test of socket-drop recovery against a real drop.
 - No test below the S25 Ultra. No test on Android 14 background-start rules for the service.

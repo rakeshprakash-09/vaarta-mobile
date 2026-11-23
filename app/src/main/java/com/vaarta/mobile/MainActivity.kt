@@ -974,6 +974,11 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
     var showTranscript by rememberSaveable(id) { mutableStateOf(false) }
     var groups by remember { mutableStateOf(Store.groups(ctx)) }
 
+    // The recorder writes the translation and the summary into this file while the screen is open.
+    // Reload on each step, or the screen keeps an old copy and does not show the new summary.
+    val recStatus by RecorderService.status.collectAsState()
+    LaunchedEffect(recStatus) { Store.get(ctx, id)?.let { m = it } }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -1058,7 +1063,8 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 onDone = { v ->
                     renaming = false
                     if (v.isNotBlank() && v != cur.title) {
-                        val upd = cur.copy(title = v); Store.save(ctx, upd); m = upd; onChanged()
+                        // Change the title only, on the newest file: the recorder may be writing a summary now.
+                        m = Store.update(ctx, cur.id) { it.copy(title = v) } ?: m; onChanged()
                     }
                 },
                 onCancel = { renaming = false },
@@ -1069,9 +1075,9 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 onPick = { g ->
                     picking = false
                     if (g != cur.group) {
-                        val upd = cur.copy(group = g); Store.save(ctx, upd)
+                        val upd = Store.update(ctx, cur.id) { it.copy(group = g) }
                         if (g.isNotBlank()) Store.addGroup(ctx, g)
-                        groups = Store.groups(ctx); m = upd; onChanged()
+                        groups = Store.groups(ctx); m = upd ?: m; onChanged()
                     }
                 },
                 onClose = { picking = false },
@@ -1081,7 +1087,7 @@ private fun DetailScreen(id: String, onBack: () -> Unit, onChanged: () -> Unit) 
                 busy = true; err = ""
                 scope.launch {
                     val res = withContext(Dispatchers.IO) { runCatching { Llm.summarize(Store.cfg(ctx, "llm"), cur.transcript, Store.outLang(ctx) == "english") } }
-                    res.onSuccess { s -> val upd = cur.copy(summary = s); Store.save(ctx, upd); m = upd; onChanged() }
+                    res.onSuccess { s -> m = Store.update(ctx, cur.id) { it.copy(summary = s) } ?: m; onChanged() }
                         .onFailure { err = "Couldn't summarise: ${it.message?.take(120) ?: "network error"}. Try again." }
                     busy = false
                 }
