@@ -610,20 +610,23 @@ private fun ActionsScreen(meetings: List<Meeting>, groups: List<String>, onBack:
     }
 }
 
-/** Action items with a checkbox each, then the open points as plain lines. */
+/** Two sections, action items then open points. Each line has a checkbox: a point can be discussed and closed. */
 @Composable
 private fun ActionRows(m: Meeting, onToggle: (String) -> Unit) {
-    actionItems(m.summary).forEach { line ->
-        val on = line in m.done
-        Row(Modifier.fillMaxWidth().clickable { onToggle(line) }, verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Checkbox(on, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp))
-            Text(line, style = MaterialTheme.typography.bodyMedium, color = if (on) Muted else Ink,
-                textDecoration = if (on) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+    @Composable fun section(title: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        Text(title.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelMedium, color = Second, modifier = Modifier.padding(top = 8.dp))
+        lines.forEach { line ->
+            val on = line in m.done
+            Row(Modifier.fillMaxWidth().clickable { onToggle(line) }, verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(on, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp))
+                Text(line, style = MaterialTheme.typography.bodyMedium, color = if (on) Muted else Ink,
+                    textDecoration = if (on) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+            }
         }
     }
-    openPoints(m.summary).forEach {
-        Text("? $it", style = MaterialTheme.typography.bodySmall, color = Second, modifier = Modifier.padding(top = 6.dp))
-    }
+    section("Action items", actionItems(m.summary))
+    section("Open points", openPoints(m.summary))
 }
 
 /** Action items and open points of every linked earlier meeting, nearest first. */
