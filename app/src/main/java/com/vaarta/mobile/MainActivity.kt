@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -985,7 +986,7 @@ private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken
         val ctx = LocalContext.current
         var tip by remember { mutableStateOf(!Store.backTipSeen(ctx)) }
         var showPrev by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Back is a visible key: the recording carries on, and the tip says so once.
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to recordings. Recording continues.", tint = Accent) }
             Spacer(Modifier.width(4.dp))
@@ -995,7 +996,7 @@ private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken
             Text("RECORDING", style = Label, color = Live)
             Spacer(Modifier.weight(1f))
             if (status.isNotBlank() && status != "Recording…") Text(status, style = Label, color = Muted)
-            if (chain.isNotEmpty()) TextButton({ showPrev = true }) { Text("Previous items", color = Accent, style = MaterialTheme.typography.labelLarge) }
+            if (chain.isNotEmpty()) IconButton({ showPrev = true }) { Icon(Icons.AutoMirrored.Filled.List, "Previous items", tint = Accent) }
         }
         if (showPrev) PrevItemsSheet(chain, onToggle) { showPrev = false }
         if (tip) Row(
