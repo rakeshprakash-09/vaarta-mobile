@@ -54,9 +54,18 @@ object Store {
     fun update(c: Context, id: String, create: Meeting? = null, change: (Meeting) -> Meeting): Meeting? =
         updateIn(dir(c), id, create, change)
 
+    /** The items live in the meeting file, so they go with it. Meetings that followed it are linked to the one it followed. */
     @Synchronized
-    fun delete(c: Context, id: String) {
-        File(dir(c), "$id.json").delete()
+    fun delete(c: Context, id: String) = deleteIn(dir(c), id)
+
+    internal fun deleteIn(d: File, id: String) {
+        val file = File(d, "$id.json")
+        val up = runCatching { parse(file.readText()).prev }.getOrDefault("")
+        file.delete()
+        d.listFiles()?.filter { it.name.endsWith(".json") }?.forEach { f ->
+            val m = runCatching { parse(f.readText()) }.getOrNull() ?: return@forEach
+            if (m.prev == id) writeTo(d, m.copy(prev = up))
+        }
     }
 
     internal fun updateIn(d: File, id: String, create: Meeting?, change: (Meeting) -> Meeting): Meeting? {

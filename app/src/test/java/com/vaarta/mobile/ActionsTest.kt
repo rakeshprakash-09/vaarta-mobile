@@ -29,4 +29,13 @@ class ActionsTest {
         assertEquals(listOf("b", "a", "c"), prevChain(all, "b").map { it.id })
         assertEquals(emptyList<String>(), prevChain(all, "gone").map { it.id })
     }
+
+    @Test fun `delete relinks the next meeting to the one before`() {
+        val d = java.nio.file.Files.createTempDirectory("m").toFile()
+        fun m(id: String, prev: String) = Meeting(id, id, 0L, 0, "", "", "", "", emptySet(), prev)
+        listOf(m("a", ""), m("b", "a"), m("c", "b")).forEach { Store.writeTo(d, it) }
+        Store.deleteIn(d, "b")
+        assertEquals(false, java.io.File(d, "b.json").exists())
+        assertEquals("a", Store.parse(java.io.File(d, "c.json").readText()).prev)
+    }
 }
