@@ -63,8 +63,14 @@ class RecorderService : Service() {
         val finishing = MutableStateFlow(false)
         val stalled = MutableStateFlow(false)   // socket is down or rejected: nothing is being transcribed
 
-        fun start(c: Context) =
-            c.startForegroundService(Intent(c, RecorderService::class.java).setAction(ACTION_START))
+        /** The meeting picked as "previous" for the running recording. The recording screen shows its items. */
+        val prevId = MutableStateFlow("")
+
+        fun start(c: Context, group: String = "", prev: String = "") =
+            c.startForegroundService(
+                Intent(c, RecorderService::class.java).setAction(ACTION_START)
+                    .putExtra("group", group).putExtra("prev", prev)
+            )
 
         fun stop(c: Context) =
             c.startService(Intent(c, RecorderService::class.java).setAction(ACTION_STOP))
@@ -78,7 +84,7 @@ class RecorderService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> if (job == null && !finishing.value) begin()
+            ACTION_START -> if (job == null && !finishing.value) begin(intent.getStringExtra("group").orEmpty(), intent.getStringExtra("prev").orEmpty())
             ACTION_STOP -> if (running) stopNow()
         }
         return START_NOT_STICKY
@@ -92,7 +98,11 @@ class RecorderService : Service() {
         recording.value = false
     }
 
-    private fun begin() {
+    private var startGroup = ""
+
+    private fun begin(group: String, prev: String) {
+        startGroup = group
+        prevId.value = prev
         running = true
         recording.value = true
         liveText.value = ""
@@ -252,6 +262,8 @@ class RecorderService : Service() {
         lang = lang,
         transcript = "",
         summary = "",
+        group = startGroup,
+        prev = prevId.value,
     )
 
     private suspend fun finish(base: Meeting, transcript: String, durationSec: Int, llm: Cfg) {

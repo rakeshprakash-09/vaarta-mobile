@@ -187,6 +187,7 @@ private sealed interface Screen {
     data object Home : Screen
     data object Record : Screen
     data object Settings : Screen
+    data object Actions : Screen
     data class Detail(val id: String) : Screen
 }
 
@@ -253,8 +254,10 @@ private fun Root() {
     // Back returns to the list from anywhere, recording or not: the live log is a screen now, not a mode.
     BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
 
+    var picking by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf("" to "") }   // group and previous meeting, kept while the mic permission is asked
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants[Manifest.permission.RECORD_AUDIO] == true) { RecorderService.start(ctx); screen = Screen.Record }
+        if (grants[Manifest.permission.RECORD_AUDIO] == true) { RecorderService.start(ctx, chosen.first, chosen.second); screen = Screen.Record }
         else note = "Vaarta needs the microphone to record. Allow it in Settings › Apps › Vaarta."
     }
 
@@ -265,12 +268,22 @@ private fun Root() {
             screen = Screen.Settings
             return
         }
+        picking = true
+    }
+
+    fun beginRecording(group: String, prev: String) {
+        picking = false
+        chosen = group to prev
         val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-        if (granted) { RecorderService.start(ctx); screen = Screen.Record } else
+        if (granted) { RecorderService.start(ctx, group, prev); screen = Screen.Record } else
             perms.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
     }
 
+    if (picking) StartDialog(meetings.orEmpty(), groups, onStart = ::beginRecording, onDismiss = { picking = false })
+
+    val prevId by RecorderService.prevId.collectAsState()
+    val chain = remember(meetings, prevId) { prevChain(meetings.orEmpty(), prevId) }
     val current: Screen = screen
     // Both the record FAB and the stop button sit bottom-centre, so recording grows out of / back into that point.
     val fromButton = TransformOrigin(0.5f, 0.9f)
@@ -290,7 +303,7 @@ private fun Root() {
                         initialState is Screen.Record ->
                             fadeIn(tween(240, delayMillis = 60)) togetherWith
                                 (scaleOut(tween(240), targetScale = 0.6f, transformOrigin = fromButton) + fadeOut(tween(200)))
-                        targetState is Screen.Detail || targetState is Screen.Settings ->
+                        targetState is Screen.Detail || targetState is Screen.Settings || targetState is Screen.Actions ->
                             (slideInHorizontally(tween(320, easing = Emphasized)) { w -> w / 6 } + fadeIn(tween(240))) togetherWith
                                 (slideOutHorizontally(tween(320, easing = Emphasized)) { w -> -w / 12 } + fadeOut(tween(160)))
                         else ->
@@ -301,8 +314,11 @@ private fun Root() {
                 label = "screen",
             ) { target ->
                 when (target) {
-                    Screen.Record -> RecordScreen(elapsed, status, committed.takeLast(5_000), spoken, level, motion, stalled, onStop = { RecorderService.stop(ctx) }, onBack = { screen = Screen.Home })
+                    Screen.Record -> RecordScreen(elapsed, status, committed.takeLast(5_000), spoken, level, motion, stalled, chain,
+                        onToggle = { id, line -> scope.launch(Dispatchers.IO) { Store.update(ctx, id) { it.copy(done = if (line in it.done) it.done - line else it.done + line) }; refresh() } },
+                        onStop = { RecorderService.stop(ctx) }, onBack = { screen = Screen.Home })
                     Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onSaved = { screen = Screen.Home; note = "" })
+                    Screen.Actions -> ActionsScreen(meetings.orEmpty(), groups, onBack = { screen = Screen.Home }, onOpen = { screen = Screen.Detail(it) }, onChanged = { refresh() })
                     Screen.Home -> meetings?.let { loaded -> HomeScreen(
                         meetings = loaded,
                         groups = groups,
@@ -314,6 +330,7 @@ private fun Root() {
                         onChanged = { refresh() },
                         onOpen = { screen = Screen.Detail(it) },
                         onSettings = { screen = Screen.Settings },
+                        onActions = { screen = Screen.Actions },
                         onRecord = { startRecording() },
                     ) }
                     is Screen.Detail -> DetailScreen(
@@ -377,6 +394,7 @@ private fun HomeScreen(
     onChanged: () -> Unit,
     onOpen: (String) -> Unit,
     onSettings: () -> Unit,
+    onActions: () -> Unit,
     onRecord: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -424,6 +442,7 @@ private fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Vaarta", style = MaterialTheme.typography.headlineMedium, color = Accent, modifier = Modifier.weight(1f))
+                IconButton(onClick = onActions) { Icon(Icons.Default.Check, "Action items", tint = Accent) }
                 IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = Accent) }
             }
             if (meetings.isNotEmpty()) {
@@ -541,6 +560,130 @@ private fun GroupHeader(label: String, count: Int, collapsed: Boolean, onToggle:
             tint = Second, modifier = Modifier.size(18.dp),
         )
     }
+}
+
+/** Action items and open points of every summary, by group. A tick is saved on the meeting. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ActionsScreen(meetings: List<Meeting>, groups: List<String>, onBack: () -> Unit, onOpen: (String) -> Unit, onChanged: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var collapsed by remember { mutableStateOf(setOf<String>()) }
+    val sections = remember(meetings, groups) {
+        groupSections(meetings.filter { actionItems(it.summary).isNotEmpty() || openPoints(it.summary).isNotEmpty() }, groups)
+    }
+    Scaffold(
+        containerColor = Ground,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Ground, titleContentColor = Ink),
+                title = { Text("Action items", style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = { IconButton(onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Ink) } },
+            )
+        },
+    ) { pad ->
+        if (sections.isEmpty()) Text(
+            "No action items yet. They appear after a summary is written.",
+            style = MaterialTheme.typography.bodyMedium, color = Muted,
+            modifier = Modifier.padding(pad).padding(horizontal = 20.dp, vertical = 24.dp),
+        ) else LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            sections.forEach { (name, list) ->
+                val key = "g-$name"
+                val isCollapsed = key in collapsed
+                item(key = key) {
+                    GroupHeader(name.ifBlank { "Uncategorized" }, list.sumOf { actionItems(it.summary).size }, isCollapsed) {
+                        collapsed = if (isCollapsed) collapsed - key else collapsed + key
+                    }
+                }
+                if (!isCollapsed) items(list, key = { it.id }) { m ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Text(m.title, style = MaterialTheme.typography.titleSmall, color = Ink,
+                            modifier = Modifier.clickable { onOpen(m.id) }.padding(vertical = 12.dp))
+                        ActionRows(m) { line ->
+                            scope.launch(Dispatchers.IO) { Store.update(ctx, m.id) { it.copy(done = if (line in it.done) it.done - line else it.done + line) }; onChanged() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Action items with a checkbox each, then the open points as plain lines. */
+@Composable
+private fun ActionRows(m: Meeting, onToggle: (String) -> Unit) {
+    actionItems(m.summary).forEach { line ->
+        val on = line in m.done
+        Row(Modifier.fillMaxWidth().clickable { onToggle(line) }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(on, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp))
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = if (on) Muted else Ink,
+                textDecoration = if (on) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+        }
+    }
+    openPoints(m.summary).forEach {
+        Text("? $it", style = MaterialTheme.typography.bodySmall, color = Second, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** Action items and open points of every linked earlier meeting, nearest first. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PrevItemsSheet(chain: List<Meeting>, onToggle: (String, String) -> Unit, onClose: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = Container) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            chain.forEach { m ->
+                Text(m.title, style = MaterialTheme.typography.titleSmall, color = Ink, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                if (actionItems(m.summary).isEmpty() && openPoints(m.summary).isEmpty())
+                    Text("No action items or open points.", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                ActionRows(m) { onToggle(m.id, it) }
+            }
+        }
+    }
+}
+
+/** Shown after Record is tapped. Pick a group and the meeting this one follows; Skip starts with neither. */
+@Composable
+private fun StartDialog(meetings: List<Meeting>, groups: List<String>, onStart: (group: String, prev: String) -> Unit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var group by remember { mutableStateOf(Store.lastGroup(ctx).takeIf { it in groups } ?: "") }
+    fun pool(g: String) = meetings.filter { (g.isEmpty() || it.group == g) && it.summary.isNotBlank() }
+    var prev by remember { mutableStateOf(pool(group).firstOrNull()?.id.orEmpty()) }
+    @Composable fun <T> Pick(label: String, options: List<Pair<T, String>>, shown: String, onPick: (T) -> Unit) {
+        var open by remember { mutableStateOf(false) }
+        var q by remember { mutableStateOf("") }
+        Text(label, style = Label, color = Muted, modifier = Modifier.padding(top = 12.dp))
+        Box {
+            OutlinedButton(onClick = { open = true }, border = BorderStroke(1.dp, Accent), modifier = Modifier.fillMaxWidth()) {
+                Text(shown, color = Accent, maxLines = 1, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.KeyboardArrowDown, label, tint = Accent)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false; q = "" }, modifier = Modifier.background(Container)) {
+                androidx.compose.material3.OutlinedTextField(
+                    q, { q = it }, singleLine = true, placeholder = { Text("Search") },
+                    modifier = Modifier.padding(horizontal = 8.dp).fillMaxWidth(),
+                )
+                options.filter { it.second.contains(q, ignoreCase = true) }.forEach { (v, t) ->
+                    DropdownMenuItem(text = { Text(t, color = Ink, maxLines = 1) }, onClick = { onPick(v); open = false; q = "" })
+                }
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Container,
+        title = { Text("Start recording", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column {
+                Pick("Group", listOf("" to "None") + groups.map { it to it }, group.ifEmpty { "None" }) { g ->
+                    group = g; prev = pool(g).firstOrNull()?.id.orEmpty()
+                }
+                Pick("Previous meeting", listOf("" to "None") + pool(group).map { it.id to it.title },
+                    meetings.firstOrNull { it.id == prev }?.title ?: "None") { prev = it }
+            }
+        },
+        confirmButton = { TextButton({ Store.setLastGroup(ctx, group); onStart(group, prev) }) { Text("Start", color = Accent) } },
+        dismissButton = { TextButton({ onStart("", "") }) { Text("Skip", color = Muted) } },
+    )
 }
 
 /** Add, rename and delete. A group holds no recordings of its own, so deleting one only clears labels. */
@@ -823,7 +966,7 @@ private fun RoundAction(icon: Int, label: String, onClick: () -> Unit, halo: Flo
 /* ───────────────────────────── recording ───────────────────────────── */
 
 @Composable
-private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken: String, level: Float, motion: Boolean, stalled: Boolean, onStop: () -> Unit, onBack: () -> Unit) {
+private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken: String, level: Float, motion: Boolean, stalled: Boolean, chain: List<Meeting>, onToggle: (String, String) -> Unit, onStop: () -> Unit, onBack: () -> Unit) {
     val pulse = if (motion) rememberInfiniteTransition(label = "rec").animateFloat(
         1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot",
     ).value else 1f
@@ -841,6 +984,7 @@ private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         val ctx = LocalContext.current
         var tip by remember { mutableStateOf(!Store.backTipSeen(ctx)) }
+        var showPrev by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // Back is a visible key: the recording carries on, and the tip says so once.
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to recordings. Recording continues.", tint = Accent) }
@@ -851,7 +995,9 @@ private fun RecordScreen(elapsed: Int, status: String, committed: String, spoken
             Text("RECORDING", style = Label, color = Live)
             Spacer(Modifier.weight(1f))
             if (status.isNotBlank() && status != "Recording…") Text(status, style = Label, color = Muted)
+            if (chain.isNotEmpty()) TextButton({ showPrev = true }) { Text("Previous items", color = Accent, style = MaterialTheme.typography.labelLarge) }
         }
+        if (showPrev) PrevItemsSheet(chain, onToggle) { showPrev = false }
         if (tip) Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
                 .padding(start = 14.dp, end = 4.dp),

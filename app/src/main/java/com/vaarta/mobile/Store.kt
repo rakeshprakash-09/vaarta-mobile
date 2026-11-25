@@ -22,6 +22,10 @@ data class Meeting(
     val transcript: String,
     val summary: String,
     val group: String = "",
+    /** Action-item lines the user ticked. Keyed by the line text, so a new summary clears the ticks. */
+    val done: Set<String> = emptySet(),
+    /** Id of the meeting picked as "previous" when this one started. Blank when none. */
+    val prev: String = "",
 )
 
 /** One JSON file per meeting in filesDir/meetings. No DB, no deps. */
@@ -71,7 +75,7 @@ object Store {
                 put("id", m.id); put("title", m.title); put("createdAt", m.createdAt)
                 put("durationSec", m.durationSec); put("lang", m.lang)
                 put("transcript", m.transcript); put("summary", m.summary)
-                put("group", m.group)
+                put("group", m.group); put("done", org.json.JSONArray(m.done.toList())); put("prev", m.prev)
             }.toString()
         )
         if (!tmp.renameTo(File(d, "${m.id}.json"))) throw java.io.IOException("save failed: ${m.id}")
@@ -88,6 +92,8 @@ object Store {
             j.optString("transcript"),
             j.optString("summary"),
             j.optString("group"),
+            j.optJSONArray("done")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet(),
+            j.optString("prev"),
         )
     }
 
@@ -129,6 +135,9 @@ object Store {
     fun setOutLang(c: Context, v: String) = prefs(c).edit().putString("out_lang", v).apply()
 
     /** The one-time "going back keeps recording" tip on the recording screen. */
+    fun lastGroup(c: Context) = prefs(c).getString("last_group", "").orEmpty()
+    fun setLastGroup(c: Context, g: String) = prefs(c).edit().putString("last_group", g).apply()
+
     fun backTipSeen(c: Context) = prefs(c).getBoolean("back_tip_seen", false)
     fun setBackTipSeen(c: Context) = prefs(c).edit().putBoolean("back_tip_seen", true).apply()
 

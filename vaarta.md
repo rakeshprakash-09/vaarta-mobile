@@ -28,7 +28,7 @@ The goal is one tap to record, then read the summary and share or delete it.
 - Storage: app-private files. One JSON file per meeting. No database.
 - Build: Gradle with the wrapper. JDK 17. `compileSdk` 34, `minSdk` 26, `targetSdk` 34.
 - Version: 4.0 (`versionCode` 14).
-- Tests: JUnit on the JVM. 10 test files in `app/src/test`.
+- Tests: JUnit on the JVM. 12 test files in `app/src/test`.
 - Tools: emulator scripts and a fake Gemini server in `tools/`.
 - WSL build: run `. tools/wsl-env.sh` first. It sets `JAVA_HOME` and `ANDROID_HOME`. The gitignored `keystore.properties` and `local.properties` point to the release key and the SDK. Build with `./gradlew testDebugUnitTest assembleRelease`. The release key is in `~/.hermes/keys` and is also on homebot.
 
@@ -38,7 +38,8 @@ All code is in `app/src/main/java/com/vaarta/mobile/`.
 
 | File | Role |
 |---|---|
-| `MainActivity.kt` | All screens and the app shell (about 1,400 lines). |
+| `MainActivity.kt` | All screens and the app shell (about 1,500 lines). Includes `ActionsScreen`. |
+| `Actions.kt` | Reads the `## Action items` and `## Open points` bullets from a summary. |
 | `RecorderService.kt` | Foreground service. Mic capture, mic level, live text state, socket rotation, stop path. |
 | `Providers.kt` | Provider and model lists, `Cfg`, the `SttSession` interface, and the `Stt` / `Llm` dispatch. |
 | `Gemini.kt` | Gemini live WebSocket STT client. Summary call. Translation in parts. Shared prompts and `chunks`. Prompt-injection guards for both providers: `wrap` (transcript in `<transcript>` tags), `checkSummary`, `checkTranslation`. |
@@ -69,13 +70,15 @@ Other files:
 10. The full transcript goes to the chosen summary model, inside `<transcript>` tags. The prompt says the text is data. A summary without a `## ` heading fails. A translated part with a length far off the source (under 1/4 or over 4x, for parts of 200 chars or more) fails. The old transcript stays on a failure.
 11. The English translation goes in parts: 30,000 characters for Gemini and most Sarvam models, 12,000 for `sarvam-105b-conversations`.
     Every write after the first save uses `Store.update`: it changes one field on the newest file. The user can rename a meeting or set its group while the slow steps run, and the service does not undo that edit. The detail screen reloads the meeting on each service status change.
+    Action items screen: the Home top bar has a check icon. The screen lists action items and open points from every summary, in group sections. Each action item has a checkbox. A tick is saved in the meeting JSON (`done`, the item text). A new summary changes the text, so old ticks do not apply.
+    Start picker: Record opens a dialog with a group and a previous meeting (default: last used group, its newest summarised meeting). Skip starts with neither. The pick goes to `RecorderService.start` as extras. The new meeting gets that group and a `prev` id in its JSON. The recording screen has a "Previous items" button when a previous meeting is set. It opens a bottom sheet with the action items (checkboxes, saved on the old meeting) and open points of every meeting linked back through `prev` (`prevChain`, nearest first). The pick is in `RecorderService.prevId`, so it survives an activity restart. Both pickers have a search box that filters the list.
 12. After a summary exists, the audio spool is deleted. A blank transcript keeps its audio. A 48 h sweep clears leftovers.
 13. A recording stops by itself after 4 hours.
 
 ## Current status
 
 - Release 4.0 is signed with the Vaarta release key. It is ready for first testers.
-- Recent work: prompt-injection guards for the summary and translation calls (JVM tests pass; not tested against a live model). Before that: Sarvam AI as a second provider, with provider and model dropdowns and encrypted keys. Before that: fix for a lost rename, group and summary when the user edits a meeting during summarising (see Data flow, step 11). A detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
+- Recent work: a start picker (group and previous meeting, with search) and a Previous items sheet on the recording screen (JVM tests pass; not tested on a phone). Before that: an Action items screen by group, with a done checkbox for each item (JVM tests pass; not tested on a phone). Before that: prompt-injection guards for the summary and translation calls (JVM tests pass; not tested against a live model). Before that: Sarvam AI as a second provider, with provider and model dropdowns and encrypted keys. Before that: fix for a lost rename, group and summary when the user edits a meeting during summarising (see Data flow, step 11). A detailed summary prompt, a tag dropdown on the recordings list, and the Baloo 2 / Plus Jakarta Sans / Noto Sans Devanagari type.
 - Branch `main` is clean. The last merged pull request is #6.
 - Verified:
   - JVM unit tests pass (including the new Sarvam parser tests) and the debug build compiles, 2026-11-23.
@@ -112,6 +115,8 @@ Other files:
   - The companion Windows app that `PRODUCT.md` mentions is not in this repo.
 
 ## Next steps
+
+0. Test the Action items screen, the start picker and the Previous items sheet on a phone.
 
 1. Run a real test on a phone with a live API key for Gemini, and a long meeting on Sarvam.
 2. Test socket-drop recovery and Android 14 service rules.
