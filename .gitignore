@@ -1,0 +1,24 @@
+# Gradle / Android build output
+.gradle/
+build/
+.kotlin/
+local.properties
+
+# IDE
+.idea/
+*.iml
+captures/
+
+# Signing
+keystore.properties
+
+# Artifacts
+*.apk
+*.aab
+*.keystore
+*.jks
+
+.DS_Store
+
+# Local notes and agent settings
+.claude/settings.local.json
